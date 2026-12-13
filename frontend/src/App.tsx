@@ -156,9 +156,13 @@ export default function App() {
 
   return (
     <>
-      <main className={`app${!token ? " app--login-preview" : ""}`} aria-hidden={!token ? true : undefined}>
+      <main className={`app${!token ? " app--login-preview" : ""}`} aria-hidden={!token || undefined} inert={!token || undefined}>
         <header className="titan">
           <div className="blizz-corners" aria-hidden="true"><span /><span /><span /><span /></div>
+          <div className="titan-brand">
+            <img className="titan-brand-mark" src="/images/deco-seal.svg" alt="" />
+            <span>Titan Portfolio</span>
+          </div>
           <div className="titan-left">
             <span className="titan-cell"><img className="titan-icon" src="/images/titan-hourglass.svg" alt="" /><Clock /></span>
             <span className="titan-cell"><img className="titan-icon" src="/images/titan-bank-coin.svg" alt="" />Bank:
@@ -167,8 +171,12 @@ export default function App() {
             </span>
           </div>
           <div className="titan-right">
-            <button type="button" onClick={openSettings}>⚙️ Settings</button>
-            <button type="button" onClick={() => { setToken(null); setApiToken(null); setDashboard(null); localStorage.removeItem("pm_token"); }}>Log out</button>
+            <button type="button" className="titan-settings" onClick={openSettings}>
+              <img className="deco-control-icon" src="/images/deco-settings.svg" alt="" />Settings
+            </button>
+            <button type="button" className="titan-logout" onClick={() => { setToken(null); setApiToken(null); setDashboard(null); localStorage.removeItem("pm_token"); }}>
+              <img className="deco-control-icon" src="/images/deco-logout.svg" alt="" />Log out
+            </button>
           </div>
         </header>
 
@@ -194,10 +202,10 @@ export default function App() {
       )}
 
       {!token && isSetupMode !== null ? (
-      <section className="modal-backdrop modal-above-stack">
+      <section className="modal-backdrop modal-above-stack" role="dialog" aria-modal="true" aria-labelledby="account-title">
         <div className="panel modal-card" style={{ maxWidth: 400, margin: "auto" }} onClick={(e) => e.stopPropagation()}>
           <div className="blizz-corners" aria-hidden="true"><span /><span /><span /><span /></div>
-          <h2 className="modal-title" style={{ textAlign: "center" }}>Titan Portfolio</h2>
+          <h2 className="modal-title account-title" id="account-title" style={{ textAlign: "center" }}>Titan Portfolio</h2>
           
           {loginStep === "select" && (
             <div className="login-select-step">

@@ -13,6 +13,13 @@ import {
 } from "./bankUtils";
 import { BankField } from "./BankField";
 
+const assetCategoryLabels: Record<AssetCategory, string> = {
+  DEPOSIT: "Deposit",
+  STOCK: "Stock",
+  CRYPTO: "Crypto",
+  NON_FINANCIAL: "Other",
+};
+
 type RequestFn = <T>(path: string, options?: RequestInit) => Promise<T>;
 export function BankSection({
   dashboard, request, loadDashboard, token, setError, openConfirmDialog
@@ -601,6 +608,7 @@ export function BankSection({
 
   const bankHeaderSecondaryProfitRub = bankFilter === "NON_FINANCIAL" ? selectedOtherExpectedProfitInflationRub : selectedCategoryInflationProfitRub;
   const bankHeaderSecondaryProfitCoins = useMemo(() => amountToSignedCoins(bankHeaderSecondaryProfitRub), [bankHeaderSecondaryProfitRub]);
+  const selectedCategoryTotalCoins = amountToCoins(selectedCategoryTotalRub);
 
 
   return (
@@ -610,15 +618,20 @@ export function BankSection({
             <div className="auction-shell-wrap">
           <div className="auction-shell">
             <header className="auction-shell-header">
-              <h2 className="auction-shell-title">Active Portfolio</h2>
+              <div className="portfolio-heading">
+                <img className="portfolio-emblem" src="/images/deco-seal.svg" alt="" />
+                <h2 className="auction-shell-title">My Assets</h2>
+              </div>
               <div className="auction-meta">
-                <span>Current Value:
+                <span className="portfolio-metric">
+                  <span className="portfolio-metric-label">Current Value:</span>
                   <strong className="coin-group">
-                    <span className="coin-inline">{amountToCoins(selectedCategoryTotalRub).gold}<span className="coin-icon coin-gold" /></span>
-                    <span className="coin-inline">{amountToCoins(selectedCategoryTotalRub).silver}<span className="coin-icon coin-silver" /></span>
+                    <span className="coin-inline">{selectedCategoryTotalCoins.gold}<span className="coin-icon coin-gold" /></span>
+                    <span className="coin-inline">{selectedCategoryTotalCoins.silver}<span className="coin-icon coin-silver" /></span>
                   </strong>
                 </span>
-                <span>{bankFilter === "NON_FINANCIAL" ? "Expected profit (Inflation):" : "Profit (Inflation):"}
+                <span className="portfolio-metric">
+                  <span className="portfolio-metric-label">{isOtherOnlyView ? "Expected Profit (Inflation):" : "Profit (Inflation):"}</span>
                   <strong className="coin-group">
                     <span className="coin-inline">{bankHeaderSecondaryProfitCoins.sign < 0 ? "-" : bankHeaderSecondaryProfitCoins.sign > 0 ? "+" : ""}{bankHeaderSecondaryProfitCoins.gold}<span className="coin-icon coin-gold" /></span>
                     <span className="coin-inline">{bankHeaderSecondaryProfitCoins.silver}<span className="coin-icon coin-silver" /></span>
@@ -626,29 +639,36 @@ export function BankSection({
                 </span>
               </div>
               <div className="actions actions-right">
-                <button type="button" onClick={openAddAssetModal}>Add</button>
+                <button type="button" onClick={openAddAssetModal}>
+                  <img className="deco-control-icon" src="/images/deco-add.svg" alt="" />Add
+                </button>
               </div>
             </header>
             <div className="auction-shell-body">
               <div className="auction-layout">
-                <aside className="auction-sidebar">
-                  <button className={bankFilter === "ALL" ? "active" : ""} onClick={() => setBankFilter("ALL")}>
+                <aside className="auction-sidebar" aria-label="Asset categories">
+                  <button type="button" className={bankFilter === "ALL" ? "active" : ""} aria-pressed={bankFilter === "ALL"} onClick={() => setBankFilter("ALL")}>
+                    <img className="deco-control-icon" src="/images/deco-all.svg" alt="" />
                     <span className="auction-tab-title">All</span>
                   </button>
-                  <button className={bankFilter === "DEPOSIT" ? "active" : ""} onClick={() => setBankFilter("DEPOSIT")}>
+                  <button type="button" className={isDepositOnlyView ? "active" : ""} aria-pressed={isDepositOnlyView} onClick={() => setBankFilter("DEPOSIT")}>
+                    <img className="deco-control-icon" src="/images/deco-deposit.svg" alt="" />
                     <span className="auction-tab-title">Deposits</span>
                   </button>
-                  <button className={bankFilter === "STOCK" ? "active" : ""} onClick={() => setBankFilter("STOCK")}>
+                  <button type="button" className={isStockOnlyView ? "active" : ""} aria-pressed={isStockOnlyView} onClick={() => setBankFilter("STOCK")}>
+                    <img className="deco-control-icon" src="/images/deco-stock.svg" alt="" />
                     <span className="auction-tab-title">Stocks</span>
                   </button>
-                  <button className={bankFilter === "CRYPTO" ? "active" : ""} onClick={() => setBankFilter("CRYPTO")}>
+                  <button type="button" className={isCryptoOnlyView ? "active" : ""} aria-pressed={isCryptoOnlyView} onClick={() => setBankFilter("CRYPTO")}>
+                    <img className="deco-control-icon" src="/images/deco-crypto.svg" alt="" />
                     <span className="auction-tab-title">Crypto</span>
                   </button>
-                  <button className={bankFilter === "NON_FINANCIAL" ? "active" : ""} onClick={() => setBankFilter("NON_FINANCIAL")}>
+                  <button type="button" className={isOtherOnlyView ? "active" : ""} aria-pressed={isOtherOnlyView} onClick={() => setBankFilter("NON_FINANCIAL")}>
+                    <img className="deco-control-icon" src="/images/deco-other.svg" alt="" />
                     <span className="auction-tab-title">Other</span>
                   </button>
                 </aside>
-                <div className="auction-content">
+                <div className="auction-content" role="region" aria-label="Portfolio assets" tabIndex={0}>
                   <div className={`auction-table ${isTransactionAssetOnlyView ? "auction-table-crypto" : ""} ${isDepositOnlyView ? "auction-table-deposit" : ""} ${isOtherOnlyView ? "auction-table-other" : ""}`}>
                     <div className="auction-row auction-head">
                       {isTransactionAssetOnlyView ? (
@@ -687,11 +707,19 @@ export function BankSection({
                         </>
                       )}
                     </div>
+                    {token && dashboard && filteredAssets.length === 0 && (
+                      <section className="portfolio-empty">
+                        <img className="portfolio-empty-mark" src="/images/deco-seal.svg" alt="" />
+                        <h3 className="portfolio-empty-title">{bankFilter === "ALL" ? "No assets yet" : "No assets in this category"}</h3>
+                        {bankFilter === "ALL" && <p className="portfolio-empty-description">Use Add to record your first asset.</p>}
+                      </section>
+                    )}
                     {pagedAssets.map((asset: Asset) => (
                       <div key={asset.id}>
                         <button
                           type="button"
                           className={`auction-row auction-row-button ${getAssetValueColorClass(asset.currentValueRub, dashboard?.user)}${expandedAssetId === asset.id ? " auction-row-selected" : ""}`}
+                          aria-expanded={expandedAssetId === asset.id}
                           onClick={() => openAssetInlineEditor(asset)}
                         >
                           {isTransactionAssetOnlyView ? (
@@ -781,7 +809,7 @@ export function BankSection({
                           ) : (
                             <>
                               <span className="asset-name-cell"><img className="asset-icon" src={getAssetIconUrl(asset)} alt="" />{asset.name}</span>
-                              <span>{asset.category}</span>
+                              <span>{assetCategoryLabels[asset.category]}</span>
                               <span className="coin-group">
                                 <span className="coin-inline">{amountToCoins(asset.currentValueRub).gold}<span className="coin-icon coin-gold" /></span>
                                 <span className="coin-inline">{amountToCoins(asset.currentValueRub).silver}<span className="coin-icon coin-silver" /></span>
@@ -1054,7 +1082,7 @@ export function BankSection({
                                     <BankField label="Name" readOnly value={asset.name}>
                                       <span />
                                     </BankField>
-                                    <BankField label="Category" readOnly value={asset.category}>
+                                    <BankField label="Category" readOnly value={assetCategoryLabels[asset.category]}>
                                       <span />
                                     </BankField>
                                     <BankField label="Quantity" readOnly value={String(asset.quantity)}>
@@ -1192,16 +1220,20 @@ export function BankSection({
             </div>
             <div className="category-totals-dock">
               <span className="category-total-frame">
-                Deposits: <span className="coin-inline">{amountToCoins(categoryTotals.DEPOSIT).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.DEPOSIT).silver}<span className="coin-icon coin-silver" /></span>
+                <span className="category-total-label">Deposits</span>
+                <span className="coin-group"><span className="coin-inline">{amountToCoins(categoryTotals.DEPOSIT).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.DEPOSIT).silver}<span className="coin-icon coin-silver" /></span></span>
               </span>
               <span className="category-total-frame">
-                Stocks: <span className="coin-inline">{amountToCoins(categoryTotals.STOCK).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.STOCK).silver}<span className="coin-icon coin-silver" /></span>
+                <span className="category-total-label">Stocks</span>
+                <span className="coin-group"><span className="coin-inline">{amountToCoins(categoryTotals.STOCK).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.STOCK).silver}<span className="coin-icon coin-silver" /></span></span>
               </span>
               <span className="category-total-frame">
-                Crypto: <span className="coin-inline">{amountToCoins(categoryTotals.CRYPTO).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.CRYPTO).silver}<span className="coin-icon coin-silver" /></span>
+                <span className="category-total-label">Crypto</span>
+                <span className="coin-group"><span className="coin-inline">{amountToCoins(categoryTotals.CRYPTO).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.CRYPTO).silver}<span className="coin-icon coin-silver" /></span></span>
               </span>
               <span className="category-total-frame">
-                Other: <span className="coin-inline">{amountToCoins(categoryTotals.NON_FINANCIAL).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.NON_FINANCIAL).silver}<span className="coin-icon coin-silver" /></span>
+                <span className="category-total-label">Other</span>
+                <span className="coin-group"><span className="coin-inline">{amountToCoins(categoryTotals.NON_FINANCIAL).gold}<span className="coin-icon coin-gold" /></span><span className="coin-inline">{amountToCoins(categoryTotals.NON_FINANCIAL).silver}<span className="coin-icon coin-silver" /></span></span>
               </span>
             </div>
           </div>
@@ -1215,7 +1247,7 @@ export function BankSection({
                   onClick={() => setBankPage((p: any) => Math.max(0, p - 1))}
                   aria-label="Previous page"
                 >
-                  <span aria-hidden="true">‹</span>
+                  <img className="deco-control-icon" src="/images/deco-chevron-left.svg" alt="" />
                 </button>
                 <span className="page-status">
                   Page {safeBankPage + 1} / {bankPageCount}
@@ -1227,7 +1259,7 @@ export function BankSection({
                   onClick={() => setBankPage((p: any) => Math.min(bankPageCount - 1, p + 1))}
                   aria-label="Next page"
                 >
-                  <span aria-hidden="true">›</span>
+                  <img className="deco-control-icon" src="/images/deco-chevron-right.svg" alt="" />
                 </button>
               </nav>
             )}
@@ -1296,7 +1328,7 @@ export function BankSection({
                       </select>
                     </label>
                   ) : (
-                    <label className="field-label">Category<input value={bankFilter} readOnly /></label>
+                    <label className="field-label">Category<input value={assetCategoryLabels[bankFilter]} readOnly /></label>
                   )}
                 </div>
                 <div className="icon-picker-inline">
@@ -1344,7 +1376,7 @@ export function BankSection({
                       </select>
                     </label>
                   ) : (
-                    <label className="field-label">Category<input value={bankFilter} readOnly /></label>
+                    <label className="field-label">Category<input value={assetCategoryLabels[bankFilter]} readOnly /></label>
                   )}
                   <label className="field-label">Quantity<input value={assetForm.quantity} onChange={(e) => setAssetForm((p) => ({ ...p, quantity: e.target.value }))} /></label>
                   {(assetForm.category === "DEPOSIT" || assetForm.category === "NON_FINANCIAL") && <label className="field-label">Manual Value (RUB)<input value={assetForm.manualValueRub} onChange={(e) => setAssetForm((p) => ({ ...p, manualValueRub: e.target.value }))} /></label>}
@@ -1433,7 +1465,9 @@ export function BankSection({
                       <span className="crypto-tx-cell crypto-tx-rub">{tx.totalRub} ₽</span>
                       <div className="crypto-tx-row-actions">
                         <button type="button" onClick={() => beginEditTx(tx)}>Edit</button>
-                        <button type="button" className="danger icon-trash" title="Delete" aria-label="Delete" onClick={() => void removeCryptoTx(tx.id)}>🗑</button>
+                        <button type="button" className="danger icon-trash" title="Delete" aria-label="Delete" onClick={() => void removeCryptoTx(tx.id)}>
+                          <img className="deco-control-icon" src="/images/deco-delete.svg" alt="" />
+                        </button>
                       </div>
                     </div>
                   )}
