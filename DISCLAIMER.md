@@ -1,6 +1,6 @@
 # Disclaimer — World of Warcraft assets
 
-**wow_metrics** is a fan-made personal productivity project. It is **not** affiliated with, endorsed by, or sponsored by Blizzard Entertainment, Inc.
+**Titan Portfolio** is a fan-made personal productivity project. It is **not** affiliated with, endorsed by, or sponsored by Blizzard Entertainment, Inc.
 
 ## Trademarks
 
@@ -8,7 +8,7 @@ World of Warcraft®, Blizzard Entertainment®, and related names, logos, and tra
 
 ## Visual assets
 
-The repository may include UI textures, icons, cursors, fonts, and other materials styled after World of Warcraft. These assets are intended for **non-commercial, personal, educational** use within this project only.
+The repository includes fantasy UI textures and coin icons inspired by World of Warcraft. The Bank also includes original fantasy illustrations for assets. Third-party game assets are intended for **non-commercial, personal, educational** use within this project only.
 
 - Do **not** use this project or its assets to imply official Blizzard approval.
 - Do **not** redistribute extracted game files separately from this project’s context.
@@ -16,7 +16,8 @@ The repository may include UI textures, icons, cursors, fonts, and other materia
 
 ## Fonts
 
-Some fonts referenced in the UI may be subject to their own licenses. The project bundles substitute or third-party fonts where the original game font file is not shipped. See `frontend/public/fonts/README.txt`.
+- [Nimbus Sans](https://github.com/ArtifexSoftware/urw-base35-fonts/tree/20200910) is used for interface text. The upstream [license notice](frontend/public/fonts/nimbus-sans/LICENSE) and [AGPLv3 text](frontend/public/fonts/nimbus-sans/COPYING) accompany the fonts.
+- [Limelight](https://github.com/google/fonts/tree/main/ofl/limelight) is used for the portfolio heading and is distributed under the [SIL Open Font License 1.1](frontend/public/fonts/limelight/OFL.txt).
 
 ## Your responsibility
 

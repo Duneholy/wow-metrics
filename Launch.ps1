@@ -7,14 +7,14 @@ $bgPath = Join-Path $cwd "loading-bg.png"
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        Title="wow_metrics" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Title="Titan Portfolio" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         WindowStartupLocation="CenterScreen" Width="340" Height="170" ShowInTaskbar="True">
     <Border BorderBrush="#3c321d" BorderThickness="2" CornerRadius="10">
         <Border.Background>
             <ImageBrush ImageSource="$bgPath" Stretch="UniformToFill" />
         </Border.Background>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-            <TextBlock Text="wow_metrics" Foreground="#d1b46b" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,8">
+            <TextBlock Text="Titan Portfolio" Foreground="#d1b46b" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,8">
                 <TextBlock.Effect>
                     <DropShadowEffect Color="Black" BlurRadius="4" ShadowDepth="2" Opacity="0.8" />
                 </TextBlock.Effect>
@@ -45,7 +45,7 @@ $backendDir = Join-Path $cwd "backend"
 $frontendDir = Join-Path $cwd "frontend"
 
 if (-not (Test-Path $backendDir)) {
-    [System.Windows.MessageBox]::Show("ERROR: backend folder not found!`n`nDid you run this directly from inside the .rar archive?`nYou MUST extract the archive to a folder before running.", "wow_metrics - Error", 0, 16)
+    [System.Windows.MessageBox]::Show("ERROR: backend folder not found!`n`nDid you run this directly from inside the .rar archive?`nYou MUST extract the archive to a folder before running.", "Titan Portfolio - Error", 0, 16)
     Exit
 }
 

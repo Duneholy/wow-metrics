@@ -16,10 +16,7 @@ export default defineConfig({
   server: { 
     host: '127.0.0.1', 
     strictPort: true, 
-    proxy: { ...apiProxy },
-    watch: {
-      ignored: ['**/public/icons/**']
-    }
+    proxy: { ...apiProxy }
   },
   preview: { proxy: { ...apiProxy } },
 })

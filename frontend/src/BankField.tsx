@@ -13,8 +13,8 @@ export function BankField({
 }) {
   return (
     <label className="field-label">
-      <span className="crm-field-caption">{label}</span>
-      {readOnly ? <span className="crm-field-readonly">{value}</span> : children}
+      <span className="bank-field-caption">{label}</span>
+      {readOnly ? <span className="bank-field-readonly">{value}</span> : children}
     </label>
   );
 }

@@ -1,15 +1,8 @@
 import { Router } from "express";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { Asset } from "@prisma/client";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import type { Asset } from "@prisma/client";
+import { assetIconCatalog } from "../assetIcons.js";
 import { getUserId } from "../middlewares/auth.js";
-import { levelXp, stripUserPassword } from "../userLogic.js";
-import { mapGoalForClient } from "../goalLogic.js";
-import { mapContactForClient, buildBirthdayNotifications } from "../contactLogic.js";
+import { stripUserPassword } from "../userLogic.js";
 import { getRussiaCpiByYear, priceLevelForDate } from "../services/cpiService.js";
 import { loadFedstatCumulativeCpiIndex } from "../fedstatCpi.js";
 import {
@@ -35,7 +28,6 @@ import {
   getMoexUnitPriceRub,
   getMoexHistoricalUnitPriceRub
 } from "../services/moexService.js";
-import { syncUserEnergy } from "../services/energyService.js";
 
 import { prisma } from "../prisma.js";
 import { DASHBOARD_CPI_BUDGET_MS, DASHBOARD_ASSET_PRICE_BUDGET_MS } from "../config.js";
@@ -49,7 +41,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   ]);
 }
 
-let wowIconCatalogCache: { updatedAt: number; names: string[] } | null = null;
 const cryptoPerformanceCache = new Map<string, { updatedAt: number; value: { oneMonthPct: number | null; oneYearPct: number | null; twoYearPct: number | null } }>();
 const stockPerformanceCache = new Map<string, { updatedAt: number; value: { oneMonthPct: number | null; oneYearPct: number | null; twoYearPct: number | null } }>();
 
@@ -61,22 +52,8 @@ setInterval(() => {
 
 dashboardRoutes.get("/dashboard", async (req, res) => {
   const userId = getUserId(req);
-  const [user, goals, tasksRaw, contacts, assets] = await Promise.all([
-    syncUserEnergy(userId),
-    prisma.goal.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.task.findMany({
-      where: { userId },
-      include: { subtasks: { orderBy: { createdAt: "asc" } } },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.contact.findMany({
-      where: { userId },
-      include: { task: { select: { id: true, title: true } } },
-      orderBy: { name: "asc" },
-    }),
+  const [user, assets] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId } }),
     prisma.asset.findMany({
       where: { userId },
       orderBy: { createdAt: "desc" },
@@ -89,23 +66,10 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
     withTimeout(loadFedstatCumulativeCpiIndex(), DASHBOARD_CPI_BUDGET_MS, null),
   ]);
 
-  const tasks = tasksRaw.map((t) => ({
-    ...t,
-    deadline: t.deadline ? t.deadline.toISOString() : null,
-    subtasks: t.subtasks.map((st) => ({
-      ...st,
-      createdAt: st.createdAt.toISOString(),
-    })),
-  }));
-
   if (!user) {
     res.status(404).json({ error: "User not found" });
     return;
   }
-  const completedTasks = tasks.filter((task) => task.isCompleted).length;
-  const weekProgress = `${completedTasks}/${tasks.length || 0}`;
-  const notifications = buildBirthdayNotifications(contacts);
-
   const asOf = new Date();
   const priceIndex = (d: Date) => priceLevelForDate(d, fedstatCpi, cpiByYear);
   
@@ -179,48 +143,11 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
 
   res.json({
     user: stripUserPassword(user),
-    levelTargetXp: levelXp(user.level),
-    weekProgress,
-    goals: goals.map(g => mapGoalForClient(g as any)),
-    tasks,
-    contacts: contacts.map(mapContactForClient),
+    assetIconCatalog,
     assets: enrichedAssets,
     totalMoneyRub,
     totalMoneyInflationAdjustedRub,
-    notifications,
   });
-});
-
-async function getWowIconCatalog(): Promise<string[]> {
-  const now = Date.now();
-  if (wowIconCatalogCache && now - wowIconCatalogCache.updatedAt < 1000 * 60 * 60 * 24) {
-    return wowIconCatalogCache.names;
-  }
-  
-  try {
-    const iconsDir = path.join(__dirname, "../../../frontend/public/icons");
-    const files = await fs.promises.readdir(iconsDir);
-    const names = files
-      .filter(file => file.toLowerCase().endsWith(".png"))
-      .map(file => file.slice(0, -4).toLowerCase())
-      .sort();
-    
-    wowIconCatalogCache = { updatedAt: now, names };
-    return names;
-  } catch (error) {
-    console.error("Error reading icons directory:", error);
-    return wowIconCatalogCache?.names ?? [];
-  }
-}
-
-dashboardRoutes.get("/wow-icons/search", async (req, res) => {
-  const query = String(req.query.q ?? "").trim().toLowerCase();
-  const limit = Math.min(250, Math.max(20, Number(req.query.limit ?? 120) || 120));
-  const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
-  const catalog = await getWowIconCatalog();
-  const source = query ? catalog.filter((name) => name.includes(query)) : catalog;
-  const items = source.slice(offset, offset + limit);
-  res.json({ items, total: source.length, hasMore: offset + limit < source.length, nextOffset: offset + items.length });
 });
 
 dashboardRoutes.get("/crypto/performance", async (req, res) => {

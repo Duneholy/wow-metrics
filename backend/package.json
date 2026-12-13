@@ -9,8 +9,7 @@
     "start": "node dist/index.js",
     "prestart": "npm run build",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "test": "tsx --test src/energyActions.test.ts src/energyLogic.test.ts src/energyIntegration.test.ts src/goalLogic.test.ts src/contactLogic.test.ts"
+    "test": "tsx --test src/assetIcons.test.ts"
   },
   "keywords": [],
   "author": "Yury Mikhno",

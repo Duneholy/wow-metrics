@@ -1,7 +1,6 @@
 import "dotenv/config";
 import cors from "cors";
 import express from "express";
-import bcrypt from "bcryptjs";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import path from "path";
@@ -11,14 +10,12 @@ import { loadFedstatCumulativeCpiIndex } from "./fedstatCpi.js";
 import { getRussiaCpiByYear } from "./services/cpiService.js";
 
 import { authRoutes } from "./routes/authRoutes.js";
-import { contactRoutes } from "./routes/contactRoutes.js";
 import { assetRoutes } from "./routes/assetRoutes.js";
-import { energyRoutes } from "./routes/energyRoutes.js";
-import { goalRoutes } from "./routes/goalRoutes.js";
-import { taskRoutes } from "./routes/taskRoutes.js";
 import { dashboardRoutes } from "./routes/dashboardRoutes.js";
 import { settingsRoutes } from "./routes/settingsRoutes.js";
 import { authMiddleware } from "./middlewares/auth.js";
+import { clearRetiredAssetIcons } from "./assetIcons.js";
+import { prisma } from "./prisma.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,11 +53,7 @@ app.use(authRoutes);
 // Protect all API routes below this point
 app.use(authMiddleware);
 
-app.use(contactRoutes);
 app.use(assetRoutes);
-app.use(energyRoutes);
-app.use(goalRoutes);
-app.use(taskRoutes);
 app.use(dashboardRoutes);
 app.use(settingsRoutes);
 
@@ -80,6 +73,8 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
 process.on("unhandledRejection", (reason) => {
   console.error(`[${new Date().toISOString()}] Unhandled Rejection:`, reason);
 });
+
+await clearRetiredAssetIcons(prisma);
 
 app.listen(port, () => {
   console.log(`Backend API running at http://localhost:${port}`);

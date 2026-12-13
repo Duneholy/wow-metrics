@@ -8,13 +8,9 @@ export const settingsRoutes = Router();
 
 const settingsUpdateSchema = z.object({
   coingeckoApiKey: z.string().nullable().optional(),
-  dailyEnergyLoss: z.number().int().min(0).max(100).optional(),
   assetColorGreenThreshold: z.number().min(0).optional(),
   assetColorBlueThreshold: z.number().min(0).optional(),
   assetColorPurpleThreshold: z.number().min(0).optional(),
-  epicTaskWarningEnergy: z.number().int().min(0).max(100).optional(),
-  hardTaskWarningEnergy: z.number().int().min(0).max(100).optional(),
-  mediumTaskWarningEnergy: z.number().int().min(0).max(100).optional(),
 });
 
 settingsRoutes.get("/settings", async (req, res) => {
@@ -39,13 +35,9 @@ settingsRoutes.patch("/settings", async (req, res) => {
   const updateData: any = {};
   
   if (data.coingeckoApiKey !== undefined) updateData.coingeckoApiKey = data.coingeckoApiKey;
-  if (data.dailyEnergyLoss !== undefined) updateData.dailyEnergyLoss = data.dailyEnergyLoss;
   if (data.assetColorGreenThreshold !== undefined) updateData.assetColorGreenThreshold = data.assetColorGreenThreshold;
   if (data.assetColorBlueThreshold !== undefined) updateData.assetColorBlueThreshold = data.assetColorBlueThreshold;
   if (data.assetColorPurpleThreshold !== undefined) updateData.assetColorPurpleThreshold = data.assetColorPurpleThreshold;
-  if (data.epicTaskWarningEnergy !== undefined) updateData.epicTaskWarningEnergy = data.epicTaskWarningEnergy;
-  if (data.hardTaskWarningEnergy !== undefined) updateData.hardTaskWarningEnergy = data.hardTaskWarningEnergy;
-  if (data.mediumTaskWarningEnergy !== undefined) updateData.mediumTaskWarningEnergy = data.mediumTaskWarningEnergy;
 
   if (Object.keys(updateData).length === 0) {
     const user = await prisma.user.findUnique({ where: { id: userId } });

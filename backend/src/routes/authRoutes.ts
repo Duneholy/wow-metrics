@@ -37,7 +37,7 @@ authRoutes.post("/auth/register", async (req, res) => {
     },
   });
   const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: "7d" });
-  res.json({ token, user: { login: user.login, level: user.level, xp: user.xp, energy: user.energy } });
+  res.json({ token, user: { login: user.login } });
 });
 
 authRoutes.post("/auth/login", async (req, res) => {
@@ -57,7 +57,7 @@ authRoutes.post("/auth/login", async (req, res) => {
     return;
   }
   const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: "7d" });
-  res.json({ token, user: { login: user.login, level: user.level, xp: user.xp, energy: user.energy } });
+  res.json({ token, user: { login: user.login } });
 });
 
 authRoutes.delete("/auth/users/:login", async (req, res) => {

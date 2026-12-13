@@ -1,8 +1,8 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/github/explore/80688e429a7d4ef2fca1e82350fe8e3517d3494d/topics/typescript/typescript.png" alt="TypeScript" width="60" />
   <img src="https://raw.githubusercontent.com/github/explore/80688e429a7d4ef2fca1e82350fe8e3517d3494d/topics/react/react.png" alt="React" width="60" />
-  <h1>⚔️ wow_metrics</h1>
-  <p><strong>Gamified Personal Management System inspired by World of Warcraft</strong></p>
+  <h1>Titan Portfolio</h1>
+  <p><strong>Personal portfolio tracker with a fantasy bank interface</strong></p>
   <p><strong>Author:</strong> Yury Mikhno</p>
 </div>
 
@@ -18,9 +18,7 @@
 
 ---
 
-<img src="docs/header.png" alt="wowmetrics" width="800" />
-
-**wow_metrics** is a powerful Life Management Tool stylized with the popular MMORPG World of Warcraft interface. The application combines task management, financial tracking, energy control, and contact management (CRM) with gamification elements: earn experience, level up, and monitor your "Energy" bar.
+**Titan Portfolio** is a personal portfolio tracker for deposits, stocks, crypto, and other assets.
 
 ## 🚀 Quick Start
 
@@ -48,51 +46,52 @@ This script will completely hide the terminals and automatically open the applic
 
 **`setup.bat`** (optional) — builds the production version: a single server at `http://localhost:4000` without Vite. For normal usage, `install.bat` + `Launch wow_metrics.bat` is sufficient.
 
+### macOS
+
+Install [Node.js 24 LTS](https://nodejs.org/en/download), which includes npm. Open Terminal in the repository root and prepare the local app once:
+
+```sh
+cp -n backend/.env.example backend/.env
+(cd backend && npm ci && touch prisma/dev.db && npx prisma db push)
+npm --prefix frontend ci
+```
+
+For each launch, run these commands from the repository root in two separate Terminal tabs:
+
+| Terminal tab | Command |
+| --- | --- |
+| Backend | `npm --prefix backend run dev` |
+| Frontend | `npm --prefix frontend run dev` |
+
+Once both servers are running, open [Titan Portfolio](http://127.0.0.1:5173) in your browser and create a local account on your first visit. The frontend forwards API requests to the backend on port `4000`.
+
+Keep both Terminal tabs open while you use the app. Press `Ctrl+C` in each tab to stop it. Your data is stored in `backend/prisma/dev.db`.
+
 ---
 
-## ✨ Key Features
+## Bank features
 
-### 📜 Quest Log
-- **Goals and Quests:** Set global goals and break them down into subtasks of varying difficulty (Easy, Medium, Hard, Epic).
-- **Gamification:** Every completed quest grants **XP** (Experience). Fill your experience bar to gain new Levels.
-- **Weekly Focus:** A convenient sprint planning mechanism — Drag-and-Drop your 7 main quests into the current week's slots.
+- Track deposits, stocks, crypto, and other assets in one portfolio.
+- Record purchases, sales, and dividends where applicable.
+- Review asset values and inflation-adjusted results in rubles, displayed as gold and silver coins.
+- Assign an icon from the 30 original fantasy illustrations when adding or editing an asset.
+- Set your CoinGecko API key and asset color thresholds in Settings.
 
-<p align="center">
-  <img src="docs/1.png" alt="Main page" width="600" />
-</p>
-<p align="center"><sub>Main page.</sub></p>
+### Upgrade an existing local database
 
-### ⚡ Energy Bar
-- A dynamic system for calculating your personal effectiveness. You lose energy daily (configurable in profile).
-- Restore energy by completing habits and workouts ("Exercises").
-- Features negative and positive modifiers (Bonus & Loss) that affect your overall energy tone.
+Stop both servers and back up `backend/prisma/dev.db` before updating an earlier installation. The Bank-only schema keeps accounts, assets, transactions, and Bank settings. The command below removes obsolete tables and columns. On the first server start, retired asset icons reset to the category default. Saved coin icons are retained.
 
-<p align="center">
-  <img src="docs/2.png" alt="Energy bar" width="600" />
-</p>
-<p align="center"><sub>Energy bar and goals.</sub></p>
-
-### 💰 Bank and Assets
-- Multi-currency tracking of fiat funds and financial assets.
-- **Exchange Integration:** Automatically fetches current and historical prices for cryptocurrencies (CoinGecko API) and stocks (MOEX).
-- **Inflation Calculation:** Accounts for capital depreciation based on a specified inflation percentage.
-
-<p align="center">
-  <img src="docs/3.png" alt="Bank page" width="600" />
-</p>
-<p align="center"><sub>Bank page.</sub></p>
-
-### 🍻 Tavern / Contacts (CRM / Networking)
-- A personal contact base for networking.
-- Sort by the date of the last contact or birthday.
-- Touches tracking — see who you haven't talked to in a while and plan meetings ("Quests" from the Quest Log can be linked to specific people).
+```sh
+cd backend
+npx prisma db push --accept-data-loss
+```
 
 ---
 
 ## 🛠 Technology Stack
 
 **Frontend:**
-- **React 18** — library for building UI
+- **React 19** — library for building UI
 - **Vite** — fast project bundler
 - **TypeScript** — strict typing
 - **Vanilla CSS** — completely custom styles, animations, and WoW-style cursors (no Tailwind).
@@ -103,15 +102,6 @@ This script will completely hide the terminals and automatically open the applic
 - **SQLite** — lightweight file database (ideal for personal use)
 - **Zod** — schema and data validation
 - **Bcrypt / JWT** — authorization and security
-
----
-
-## 🎨 Design and Authenticity
-The entire project is imbued with the atmosphere of World of Warcraft:
-- Custom game cursors (including hover and drag animations).
-- Unique panel textures, skill borders, and icons.
-- Gamified fonts (`FRIZQT`, `Morpheus`, `Skurri`).
-- Dark Mode styling by default.
 
 ---
 

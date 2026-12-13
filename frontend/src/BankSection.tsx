@@ -5,7 +5,7 @@ import type {
   CryptoTxKind, CryptoTransaction, Asset, AssetFormState, DashboardPayload, User
 } from "../../shared/types";
 import { 
-  CATEGORY_ICON_URLS, WOWHEAD_ICON_BASE, amountToCoins, amountToSignedCoins,
+  amountToCoins, amountToSignedCoins,
   cryptoCostBasisRub, depositCostBasisRub, stockCostBasisRub,
   stockInflationAdjustedCostBasisRub, taxedDepositProfitRub, nominalProfitRub,
   profitInflationRub, getBankSortValue, assetToForm, formatAssetDate,
@@ -15,8 +15,8 @@ import { BankField } from "./BankField";
 
 type RequestFn = <T>(path: string, options?: RequestInit) => Promise<T>;
 export function BankSection({
-  dashboard, setDashboard, request, loadDashboard, token, setError, openConfirmDialog, resolveConfirmDialog
-}: { dashboard: DashboardPayload | null, setDashboard: any, request: RequestFn, loadDashboard: (opts?: any) => Promise<DashboardPayload | undefined>, token: string | null, setError: (e: string|null) => void, openConfirmDialog: any, resolveConfirmDialog: any }) {
+  dashboard, request, loadDashboard, token, setError, openConfirmDialog
+}: { dashboard: DashboardPayload | null, request: RequestFn, loadDashboard: (opts?: { silent?: boolean }) => Promise<DashboardPayload | undefined>, token: string | null, setError: (e: string|null) => void, openConfirmDialog: (message: string) => Promise<boolean> }) {
   const [bankFilter, setBankFilter] = useState<AssetCategory | "ALL">("ALL");
   const [bankSort, setBankSort] = useState<BankSortKey>("name");
   const [bankSortDir, setBankSortDir] = useState<"asc" | "desc">("asc");
@@ -24,11 +24,7 @@ export function BankSection({
   const [cryptoPerf, setCryptoPerf] = useState<Record<string, CryptoPerfItem>>({});
   const [stockPerf, setStockPerf] = useState<Record<string, StockPerfItem>>({});
   const [iconQuery, setIconQuery] = useState("");
-  const [iconResults, setIconResults] = useState<string[]>([]);
-  const [iconLoading, setIconLoading] = useState(false);
-  const [iconPickerOpen, setIconPickerOpen] = useState(false);
-  const [iconOffset, setIconOffset] = useState(0);
-  const [iconHasMore, setIconHasMore] = useState(true);
+  const iconPickerRef = useRef<HTMLDialogElement>(null);
   const [assetModal, setAssetModal] = useState<{ mode: "add" | "edit"; assetId?: string } | null>(null);
   const [cryptoTxModalOpen, setCryptoTxModalOpen] = useState(false);
   const [cryptoTxAssetId, setCryptoTxAssetId] = useState<string | null>(null);
@@ -72,30 +68,7 @@ export function BankSection({
 
   
   useEffect(() => {
-    if (!iconPickerOpen) return;
-    const query = iconQuery.trim();
-    const timer = setTimeout(() => {
-      setIconLoading(true);
-      void request<{ items: string[]; hasMore?: boolean; nextOffset?: number }>(
-        `/wow-icons/search?q=${encodeURIComponent(query)}&limit=120&offset=0`
-      )
-        .then((data) => {
-          setIconResults(data.items ?? []);
-          setIconHasMore(Boolean(data.hasMore));
-          setIconOffset(data.nextOffset ?? (data.items?.length ?? 0));
-        })
-        .catch(() => {
-          setIconResults([]);
-          setIconHasMore(false);
-          setIconOffset(0);
-        })
-        .finally(() => setIconLoading(false));
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [iconPickerOpen, iconQuery]);
-
-  useEffect(() => {
-    if (!token || false || bankFilter !== "CRYPTO") return;
+    if (!token || bankFilter !== "CRYPTO") return;
     const ids = [...new Set((dashboard?.assets ?? [])
       .filter((asset: Asset) => asset.category === "CRYPTO" && asset.coingeckoId)
       .map((asset: Asset) => String(asset.coingeckoId).trim().toLowerCase())
@@ -120,7 +93,7 @@ export function BankSection({
   }, [token, bankFilter, dashboard?.assets]);
 
   useEffect(() => {
-    if (!token || false || bankFilter !== "STOCK") return;
+    if (!token || bankFilter !== "STOCK") return;
     const tickers = [...new Set((dashboard?.assets ?? [])
       .filter((asset: Asset) => asset.category === "STOCK" && asset.ticker)
       .map((asset: Asset) => String(asset.ticker).trim().toUpperCase())
@@ -163,8 +136,6 @@ export function BankSection({
       purchaseCostRub: "",
       expectedPriceRub: "",
     });
-    setIconQuery("");
-    setIconResults([]);
     setAssetModal({ mode: "add" });
   }
 
@@ -179,8 +150,6 @@ export function BankSection({
       return;
     }
     setAssetForm(assetToForm(asset));
-    setIconQuery(asset.iconName ?? "");
-    setIconResults([]);
     setExpandedAssetId(asset.id);
     setEditingAssetId(null);
   }
@@ -448,14 +417,33 @@ export function BankSection({
     setBankSortDir("asc");
   }
 
+  const iconCatalog = dashboard?.assetIconCatalog ?? {};
+  const matchingIcons = Object.entries(iconCatalog).filter(([, label]) =>
+    label.toLowerCase().includes(iconQuery.trim().toLowerCase())
+  );
+
+  function iconUrl(name: string): string {
+    const directory = Object.hasOwn(iconCatalog, name) ? "asset-icons" : "icons";
+    return `/${directory}/${encodeURIComponent(name)}.png`;
+  }
+
   function getAssetIconUrl(asset: Asset): string {
-    if (asset.iconName && asset.iconName.trim()) {
-      return `${WOWHEAD_ICON_BASE}/${asset.iconName.trim().toLowerCase()}.png`;
-    }
-    if (asset.category === "CRYPTO") return `${WOWHEAD_ICON_BASE}/inv_misc_coin_17.png`;
-    if (asset.category === "STOCK") return `${WOWHEAD_ICON_BASE}/inv_misc_pocketwatch_01.png`;
-    if (asset.category === "DEPOSIT") return `${WOWHEAD_ICON_BASE}/inv_jewelry_talisman_03.png`;
-    return CATEGORY_ICON_URLS.NON_FINANCIAL;
+    if (asset.iconName) return iconUrl(asset.iconName);
+    if (asset.category === "CRYPTO") return "/icons/inv_misc_coin_17.png";
+    if (asset.category === "STOCK") return iconUrl("balance-scales");
+    if (asset.category === "DEPOSIT") return iconUrl("vault-door");
+    return iconUrl("cargo-crate");
+  }
+
+  function openIconPicker() {
+    setIconQuery("");
+    const picker = iconPickerRef.current;
+    if (picker && !picker.open) picker.showModal();
+  }
+
+  function chooseIcon(iconName: string) {
+    setAssetForm((previous) => ({ ...previous, iconName }));
+    iconPickerRef.current?.close();
   }
 
   function getAssetValueColorClass(valueRub: number, user?: User | null): string {
@@ -507,25 +495,6 @@ export function BankSection({
     return "Dividends";
   }
 
-  async function loadMoreIcons() {
-    if (!iconPickerOpen || iconLoading || !iconHasMore) return;
-    setIconLoading(true);
-    try {
-      const data = await request<{ items: string[]; hasMore?: boolean; nextOffset?: number }>(
-        `/wow-icons/search?q=${encodeURIComponent(iconQuery.trim())}&limit=120&offset=${iconOffset}`
-      );
-      setIconResults((prev) => [...prev, ...(data.items ?? [])]);
-      setIconHasMore(Boolean(data.hasMore));
-      setIconOffset(data.nextOffset ?? iconOffset);
-    } catch {
-      setIconHasMore(false);
-    } finally {
-      setIconLoading(false);
-    }
-  }
-
-  const unreadCount = dashboard?.notifications.length ?? 0;
-  const totalMoneyCoins = amountToCoins(dashboard?.totalMoneyRub ?? 0);
   const categoryTotals = useMemo(() => {
     const totals: Record<AssetCategory, number> = {
       DEPOSIT: 0,
@@ -636,21 +605,30 @@ export function BankSection({
 
   return (
     <>
-              <section className="panel panel-inverse bank-tab-section">
+              <section className="panel panel-inverse bank-tab-section" aria-label="Bank">
           <div className="bank-page-air">
             <div className="auction-shell-wrap">
           <div className="auction-shell">
-            <span className="af-tl" aria-hidden="true" />
-            <span className="af-top" aria-hidden="true" />
-            <span className="af-tr" aria-hidden="true" />
-            <span className="af-bl" aria-hidden="true" />
-            <span className="af-bot" aria-hidden="true" />
-            <span className="af-br" aria-hidden="true" />
-            <img className="auction-portrait-coin" src={`${WOWHEAD_ICON_BASE}/inv_misc_coin_01.png`} alt="" />
-            <div className="auction-shell-header">
-              <span className="auction-shell-title">Active Portfolio</span>
-              <span className="auction-shell-subtitle" aria-hidden="true" />
-            </div>
+            <header className="auction-shell-header">
+              <h2 className="auction-shell-title">Active Portfolio</h2>
+              <div className="auction-meta">
+                <span>Current Value:
+                  <strong className="coin-group">
+                    <span className="coin-inline">{amountToCoins(selectedCategoryTotalRub).gold}<span className="coin-icon coin-gold" /></span>
+                    <span className="coin-inline">{amountToCoins(selectedCategoryTotalRub).silver}<span className="coin-icon coin-silver" /></span>
+                  </strong>
+                </span>
+                <span>{bankFilter === "NON_FINANCIAL" ? "Expected profit (Inflation):" : "Profit (Inflation):"}
+                  <strong className="coin-group">
+                    <span className="coin-inline">{bankHeaderSecondaryProfitCoins.sign < 0 ? "-" : bankHeaderSecondaryProfitCoins.sign > 0 ? "+" : ""}{bankHeaderSecondaryProfitCoins.gold}<span className="coin-icon coin-gold" /></span>
+                    <span className="coin-inline">{bankHeaderSecondaryProfitCoins.silver}<span className="coin-icon coin-silver" /></span>
+                  </strong>
+                </span>
+              </div>
+              <div className="actions actions-right">
+                <button type="button" onClick={openAddAssetModal}>Add</button>
+              </div>
+            </header>
             <div className="auction-shell-body">
               <div className="auction-layout">
                 <aside className="auction-sidebar">
@@ -671,28 +649,6 @@ export function BankSection({
                   </button>
                 </aside>
                 <div className="auction-content">
-                  <div className="auction-topbar">
-                    <div className="auction-meta">
-                      <span>Current Value:
-                        <strong className="coin-group">
-                          <span className="coin-inline">{amountToCoins(selectedCategoryTotalRub).gold}<span className="coin-icon coin-gold" /></span>
-                          <span className="coin-inline">{amountToCoins(selectedCategoryTotalRub).silver}<span className="coin-icon coin-silver" /></span>
-                        </strong>
-                      </span>
-                      <span>{bankFilter === "NON_FINANCIAL" ? "Expected profit (Inflation):" : "Profit (Inflation):"}
-                        <strong className="coin-group">
-                          <span className="coin-inline">{bankHeaderSecondaryProfitCoins.sign < 0 ? "-" : bankHeaderSecondaryProfitCoins.sign > 0 ? "+" : ""}{bankHeaderSecondaryProfitCoins.gold}<span className="coin-icon coin-gold" /></span>
-                          <span className="coin-inline">{bankHeaderSecondaryProfitCoins.silver}<span className="coin-icon coin-silver" /></span>
-                        </strong>
-                      </span>
-                    </div>
-                    <div className="actions actions-right">
-                      {bankFilter !== "ALL" ? (
-                        <button onClick={openAddAssetModal}>Add</button>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="auction-divider" />
                   <div className={`auction-table ${isTransactionAssetOnlyView ? "auction-table-crypto" : ""} ${isDepositOnlyView ? "auction-table-deposit" : ""} ${isOtherOnlyView ? "auction-table-other" : ""}`}>
                     <div className="auction-row auction-head">
                       {isTransactionAssetOnlyView ? (
@@ -700,9 +656,9 @@ export function BankSection({
                           <span><button onClick={() => toggleBankSort("name")}>Name</button></span>
                           <span><button onClick={() => toggleBankSort("quantity")}>Qty</button></span>
                           <span><button onClick={() => toggleBankSort("currentValueRub")}>Price</button></span>
-                          <span>1M vs now</span>
-                          <span>1Y vs now</span>
-                          <span>2Y vs now</span>
+                          <span>1M vs. Now</span>
+                          <span>1Y vs. Now</span>
+                          <span>2Y vs. Now</span>
                           <span><button onClick={() => toggleBankSort("profitInflation")}>Profit (Inflation)</button></span>
                         </>
                       ) : isDepositOnlyView ? (
@@ -718,8 +674,8 @@ export function BankSection({
                           <span><button onClick={() => toggleBankSort("name")}>Name</button></span>
                           <span><button onClick={() => toggleBankSort("currentValueRub")}>Price</button></span>
                           <span><button onClick={() => toggleBankSort("inflationAdjustedRub")}>Real Value (Inflation)</button></span>
-                          <span><button onClick={() => toggleBankSort("expectedPriceRub")}>Expected price</button></span>
-                          <span><button onClick={() => toggleBankSort("expectedProfitInflation")}>Expected profit (Inflation)</button></span>
+                          <span><button onClick={() => toggleBankSort("expectedPriceRub")}>Expected Price</button></span>
+                          <span><button onClick={() => toggleBankSort("expectedProfitInflation")}>Expected Profit (Inflation)</button></span>
                         </>
                       ) : (
                         <>
@@ -927,19 +883,15 @@ export function BankSection({
                                     {isAssetEditing ? (
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          setIconOffset(0);
-                                          setIconHasMore(true);
-                                          setIconPickerOpen(true);
-                                        }}
+                                        onClick={openIconPicker}
                                       >
                                         Choose icon
                                       </button>
                                     ) : null}
-                                    {(asset.iconName || assetForm.iconName) && (
+                                    {(isAssetEditing ? assetForm.iconName : asset.iconName) && (
                                       <img
                                         className="asset-icon"
-                                        src={`${WOWHEAD_ICON_BASE}/${(asset.iconName ?? assetForm.iconName)!.toLowerCase()}.png`}
+                                        src={iconUrl(isAssetEditing ? assetForm.iconName : asset.iconName!)}
                                         alt=""
                                       />
                                     )}
@@ -1083,18 +1035,14 @@ export function BankSection({
                                   <div className="icon-picker-inline">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setIconOffset(0);
-                                        setIconHasMore(true);
-                                        setIconPickerOpen(true);
-                                      }}
+                                      onClick={openIconPicker}
                                     >
-                                      Choose Icon
+                                      Choose icon
                                     </button>
                                     {assetForm.iconName && (
                                       <img
                                         className="asset-icon"
-                                        src={`${WOWHEAD_ICON_BASE}/${assetForm.iconName}.png`}
+                                        src={iconUrl(assetForm.iconName)}
                                         alt={assetForm.iconName}
                                       />
                                     )}
@@ -1190,7 +1138,7 @@ export function BankSection({
                                     {asset.iconName && (
                                       <img
                                         className="asset-icon"
-                                        src={`${WOWHEAD_ICON_BASE}/${asset.iconName.toLowerCase()}.png`}
+                                        src={iconUrl(asset.iconName)}
                                         alt=""
                                       />
                                     )}
@@ -1267,7 +1215,7 @@ export function BankSection({
                   onClick={() => setBankPage((p: any) => Math.max(0, p - 1))}
                   aria-label="Previous page"
                 >
-                  <img src={safeBankPage <= 0 ? "/textures/left%20disabled.PNG" : "/textures/left.PNG"} alt="" />
+                  <span aria-hidden="true">‹</span>
                 </button>
                 <span className="page-status">
                   Page {safeBankPage + 1} / {bankPageCount}
@@ -1279,7 +1227,7 @@ export function BankSection({
                   onClick={() => setBankPage((p: any) => Math.min(bankPageCount - 1, p + 1))}
                   aria-label="Next page"
                 >
-                  <img src={safeBankPage >= bankPageCount - 1 ? "/textures/right%20disabled.PNG" : "/textures/right.PNG"} alt="" />
+                  <span aria-hidden="true">›</span>
                 </button>
               </nav>
             )}
@@ -1352,8 +1300,8 @@ export function BankSection({
                   )}
                 </div>
                 <div className="icon-picker-inline">
-                  <button type="button" onClick={() => { setIconOffset(0); setIconHasMore(true); setIconPickerOpen(true); }}>Choose icon</button>
-                  {assetForm.iconName && <img className="asset-icon" src={`${WOWHEAD_ICON_BASE}/${assetForm.iconName}.jpg`} alt={assetForm.iconName} />}
+                  <button type="button" onClick={openIconPicker}>Choose icon</button>
+                  {assetForm.iconName && <img className="asset-icon" src={iconUrl(assetForm.iconName)} alt={assetForm.iconName} />}
                 </div>
                 <div className="actions">
                   <button type="button" onClick={() => void handleOpenCryptoTransactions()}>Transactions</button>
@@ -1422,8 +1370,8 @@ export function BankSection({
                   )}
                 </div>
                 <div className="icon-picker-inline">
-                  <button type="button" onClick={() => { setIconOffset(0); setIconHasMore(true); setIconPickerOpen(true); }}>Choose Icon</button>
-                  {assetForm.iconName && <img className="asset-icon" src={`${WOWHEAD_ICON_BASE}/${assetForm.iconName}.jpg`} alt={assetForm.iconName} />}
+                  <button type="button" onClick={openIconPicker}>Choose icon</button>
+                  {assetForm.iconName && <img className="asset-icon" src={iconUrl(assetForm.iconName)} alt={assetForm.iconName} />}
                 </div>
                 <div className="actions"><button type="button" onClick={() => { closeCryptoTxModal(); setAssetModal(null); }}>Cancel</button><button type="button" onClick={() => void submitAssetModal()}>Save</button></div>
               </>
@@ -1529,6 +1477,27 @@ export function BankSection({
           </div>
         </section>
       )}
+      <dialog ref={iconPickerRef} className="panel modal-card icon-picker-modal" aria-labelledby="asset-icon-picker-title">
+        <h2 className="modal-title" id="asset-icon-picker-title">Choose an asset icon</h2>
+        <label className="field-label">
+          Search icons
+          <input type="search" value={iconQuery} onChange={(event) => setIconQuery(event.target.value)} autoFocus />
+        </label>
+        <div className="icon-grid icon-grid-scroll">
+          {matchingIcons.map(([name, label]) => (
+            <button type="button" className="icon-choice" key={name}
+              aria-pressed={assetForm.iconName === name} onClick={() => chooseIcon(name)}>
+              <img src={iconUrl(name)} alt="" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        {matchingIcons.length === 0 && <p>No matching icons</p>}
+        <div className="actions actions-right">
+          <button type="button" className="secondary" onClick={() => chooseIcon("")}>Use default icon</button>
+          <button type="button" className="secondary" onClick={() => iconPickerRef.current?.close()}>Cancel</button>
+        </div>
+      </dialog>
     </>
   );
 }
