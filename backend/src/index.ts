@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 
 import { loadFedstatCumulativeCpiIndex } from "./fedstatCpi.js";
 import { getRussiaCpiByYear } from "./services/cpiService.js";
+import { warmMarketHistory } from "./services/marketHistory.js";
 
 import { authRoutes } from "./routes/authRoutes.js";
 import { assetRoutes } from "./routes/assetRoutes.js";
@@ -84,4 +85,5 @@ await backfillAssetActivity();
 
 app.listen(port, () => {
   console.log(`Backend API running at http://localhost:${port}`);
+  void warmMarketHistory();
 });

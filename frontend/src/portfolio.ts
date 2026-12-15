@@ -1,4 +1,4 @@
-import type { Asset, AssetCategory, DisplayCurrency, ExchangeRates } from "../../shared/types";
+import type { Asset, AssetCategory, DisplayCurrency, ExchangeRateReading, ExchangeRates } from "../../shared/types";
 
 export const categories = [
   { id: "DEPOSIT", slug: "deposits", name: "Deposits", color: "#C29CBD" },
@@ -17,18 +17,44 @@ const percentages = new Intl.NumberFormat("en-GB", {
   style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1,
 });
 const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const moscowCalendar = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Moscow",
+});
+const fullMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
 
 export const formatMoney = (value: number | null) => value === null ? "—" : `${rubles.format(value)} ₽`;
+function rublesPerCurrencyUnit(currency: DisplayCurrency, rates: ExchangeRateReading | null) {
+  if (currency === "RUB") return 1;
+  const rate = rates?.rublesPerUnit[currency];
+  return rate !== undefined && Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+export function exchangeRate(base: DisplayCurrency, quote: DisplayCurrency, rates: ExchangeRateReading | null) {
+  const baseRate = rublesPerCurrencyUnit(base, rates);
+  const quoteRate = rublesPerCurrencyUnit(quote, rates);
+  return baseRate === null || quoteRate === null ? null : baseRate / quoteRate;
+}
+
 export function moneyFormatter(currency: DisplayCurrency, rates: ExchangeRates | null): typeof formatMoney {
-  if (currency === "RUB" || !rates) return formatMoney;
-  const rate = rates.rublesPerUnit[currency];
-  if (!Number.isFinite(rate) || rate <= 0) return formatMoney;
+  if (currency === "RUB") return formatMoney;
+  const rate = rublesPerCurrencyUnit(currency, rates);
+  if (rate === null) return formatMoney;
   return (value) => value === null ? "—" : foreignCurrencies[currency].format(value / rate);
 }
 export const formatQuantity = (value: number) => quantities.format(value);
 export const formatReturn = (value: number | null) => value === null ? "—" : percentages.format(value);
 export function formatDate(value: string) {
   return dates.format(new Date(value));
+}
+
+export function moscowCalendarDate(date = new Date()) {
+  const { day, month, year } = Object.fromEntries(moscowCalendar.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${year}-${month}-${day}`;
+}
+
+export function formatPortfolioDate(value: string) {
+  const [year, , day] = value.split("-");
+  return `${Number(day)} ${fullMonth.format(new Date(value))}, ${year}`;
 }
 
 // A stable, per-asset choice avoids changing the list on every navigation.

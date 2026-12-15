@@ -10,17 +10,31 @@ const avatar = z.string().max(95_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9
   return bytes.length > 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
     && bytes[bytes.length - 2] === 255 && bytes[bytes.length - 1] === 217;
 });
-const profileSchema = z.object({ nickname: z.string().trim().max(40).transform((value) => value || null), avatarDataUrl: avatar.nullable().optional() });
+const phoneNumber = z.string().trim().max(32).regex(/^\+?[\d ().-]+$/).refine((value) => /^\d{7,15}$/.test(value.replace(/\D/g, '')));
+const profileSchema = z.object({
+  nickname: z.string().trim().max(40).transform((value) => value || null).optional(),
+  avatarDataUrl: avatar.nullable().optional(),
+  phoneNumber: phoneNumber.nullable().optional(),
+  email: z.string().trim().max(254).pipe(z.email()).nullable().optional(),
+}).refine((value) => Object.keys(value).length > 0);
 
 accountRoutes.patch('/profile', async (req, res) => {
   const result = profileSchema.safeParse(req.body);
   if (!result.success) {
-    res.status(400).json({ error: 'Invalid nickname or avatar.' });
+    const field = result.error.issues[0]?.path[0];
+    const messages = {
+      nickname: 'Use a nickname of up to 40 characters.',
+      avatarDataUrl: 'Choose a supported profile image.',
+      phoneNumber: 'Enter a phone number with 7 to 15 digits.',
+      email: 'Enter a valid email address.',
+    } as const;
+    res.status(400).json({ error: typeof field === 'string' && Object.hasOwn(messages, field)
+      ? messages[field as keyof typeof messages] : 'No valid profile changes were provided.' });
     return;
   }
   const profile = await prisma.user.update({
     where: { id: getUserId(req) }, data: result.data,
-    select: { login: true, nickname: true, avatarDataUrl: true },
+    select: { login: true, nickname: true, avatarDataUrl: true, phoneNumber: true, email: true },
   });
   res.json(profile);
 });

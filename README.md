@@ -74,7 +74,8 @@ Keep both Terminal tabs open while you use the app. Press `Ctrl+C` in each tab t
 - Open an asset for its notes, transaction history, and nominal and real profit.
 - Use History to review activity across all assets, and open your avatar to edit your profile.
 - Choose RUB, USD, or EUR in Settings. RUB is the default, and displayed amounts are converted using the Bank of Russia's exchange rates. Settings also stores your CoinGecko API key.
-- Open Analytics to see the latest published year-over-year inflation for Russia and browse historical readings by year and month.
+- Open Analytics for Russian inflation and the Bank of Russia rate. Inflation history starts in 1991 and uses Rosstat's monthly indices for the years before September 2013. The rate history shows refinancing rates from January 1992 and the key rate from September 2013.
+- Economics also shows monthly OFZ yields and historical currency pairs. The server imports the archive into SQLite on first launch, refreshes the current month, and saves each closed month once. Inflation is saved when the official reading becomes available.
 - Review upcoming deposit maturities in Notifications.
 
 ### Upgrade an existing local database

@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { Asset } from '../../shared/types';
-import { assetEmoji, assetProfit, moneyFormatter, portfolioSummary, upcomingDeposits } from './portfolio';
+import { assetEmoji, assetProfit, exchangeRate, moneyFormatter, portfolioSummary, upcomingDeposits } from './portfolio';
 
 const asset = (fields: Partial<Asset> = {}): Asset => ({ id: 'one', name: 'Asset', category: 'STOCK', quantity: 13,
   pricingSource: 'MOEX', stockCostBasisRub: 100, currentValueRub: 125, inflationAdjustedRub: 110, ...fields });
 
 describe('portfolio figures', () => {
+  it('quotes one unit of the first currency in the selected second currency', () => {
+    const rates = { date: '2026-12-15', rublesPerUnit: { USD: 80, EUR: 100 } };
+    expect(exchangeRate('USD', 'RUB', rates)).toBe(80);
+    expect(exchangeRate('EUR', 'RUB', rates)).toBe(100);
+    expect(exchangeRate('RUB', 'USD', rates)).toBe(0.0125);
+    expect(exchangeRate('EUR', 'USD', rates)).toBe(1.25);
+    expect(exchangeRate('RUB', 'EUR', rates)).toBe(0.01);
+    expect(exchangeRate('USD', 'EUR', rates)).toBe(0.8);
+    expect(exchangeRate('EUR', 'USD', null)).toBeNull();
+  });
+
   it('converts ruble amounts at the quoted rate and keeps rubles when no rate is available', () => {
     const rates = { date: '2026-12-15', rublesPerUnit: { USD: 80, EUR: 100 } };
     expect(moneyFormatter('RUB', rates)(1200)).toBe('1,200 ₽');

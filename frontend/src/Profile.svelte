@@ -1,38 +1,61 @@
 <script lang="ts">
   import type { User } from '../../shared/types';
-  import { request } from './api';
+  import { getApiToken, request } from './api';
+  import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
 
+  type EditableField = 'nickname' | 'phoneNumber' | 'email';
+  type ProfileChange = Partial<Pick<User, EditableField | 'avatarDataUrl'>>;
+  const contacts = [
+    { field: 'phoneNumber', label: 'Phone number', icon: 'phone' },
+    { field: 'email', label: 'Email', icon: 'mail' },
+  ] as const;
+
   let { user, close, saved, confirmSignOut }: { user: User; close: () => void; saved: (profile: User) => void; confirmSignOut: () => void } = $props();
-  let nickname = $state('');
-  let editedName = $state(false);
-  let avatarDraft = $state<string | undefined>();
-  let reading = $state(false);
+  let field = $state<EditableField | null>(null);
+  let draft = $state('');
+  let confirmingNickname = $state(false);
+  let preparing = $state(false);
   let saving = $state(false);
-  let uploadRevision = 0;
-  let error = $state('');
-  let displayedName = $derived(editedName ? nickname : user.nickname || user.login);
-  let currentAvatar = $derived(avatarDraft ?? user.avatarDataUrl);
+  let editorError = $state('');
+  let avatarError = $state('');
+  let displayedName = $derived(user.nickname || user.login);
+
+  function edit(next: EditableField) {
+    draft = next === 'nickname' ? displayedName : user[next] ?? '';
+    editorError = '';
+    confirmingNickname = false;
+    field = next;
+  }
+
+  async function updateProfile(changes: ProfileChange) {
+    const session = getApiToken();
+    saving = true;
+    try {
+      const updated = await request<User>('/profile', { method: 'PATCH', body: JSON.stringify(changes) });
+      if (getApiToken() === session) saved(updated);
+    } finally { saving = false; }
+  }
 
   async function pickAvatar(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file) return;
-    const revision = ++uploadRevision;
-    error = '';
+    if (!file || preparing || saving) return;
+    avatarError = '';
     if (file.size > 20 * 1024 * 1024) {
-      reading = false;
-      error = 'Choose an image smaller than 20 MB.';
+      avatarError = 'Choose an image smaller than 20 MB.';
       return;
     }
-    reading = true;
+
+    const session = getApiToken();
     const url = URL.createObjectURL(file);
+    preparing = true;
+    let avatarDataUrl: string;
     try {
       const image = new Image();
       image.src = url;
       await image.decode();
-      if (revision !== uploadRevision) return;
       const size = Math.min(image.naturalWidth, image.naturalHeight);
       if (size === 0) throw new Error('Empty image');
       const canvas = document.createElement('canvas');
@@ -42,40 +65,111 @@
       context.fillStyle = '#28282b';
       context.fillRect(0, 0, 256, 256);
       context.drawImage(image, (image.naturalWidth - size) / 2, (image.naturalHeight - size) / 2, size, size, 0, 0, 256, 256);
-      avatarDraft = canvas.toDataURL('image/jpeg', 0.82);
+      avatarDataUrl = canvas.toDataURL('image/jpeg', 0.82);
     } catch {
-      if (revision === uploadRevision) error = 'Could not open that image. Try a JPEG, PNG or WebP.';
+      avatarError = 'Could not open that image. Try a JPEG, PNG or WebP.';
+      return;
     } finally {
       URL.revokeObjectURL(url);
-      if (revision === uploadRevision) reading = false;
+      preparing = false;
+    }
+
+    if (getApiToken() !== session) return;
+    try {
+      await updateProfile({ avatarDataUrl });
+    } catch (reason) {
+      avatarError = reason instanceof Error ? reason.message : 'Could not save your photo.';
     }
   }
 
-  async function saveProfile(event: SubmitEvent) {
-    event.preventDefault();
-    if (saving || reading) return;
-    saving = true;
-    error = '';
+  function cancelEdit() {
+    field = null;
+    confirmingNickname = false;
+  }
+
+  function returnToNickname() {
+    editorError = '';
+    confirmingNickname = false;
+  }
+
+  async function saveField(changes: ProfileChange) {
+    if (saving) return;
+    editorError = '';
     try {
-      const updated = await request<User>('/profile', {
-        method: 'PATCH', body: JSON.stringify({ nickname: displayedName, avatarDataUrl: avatarDraft }),
-      });
-      saved(updated);
+      await updateProfile(changes);
+      cancelEdit();
     } catch (reason) {
-      error = reason instanceof Error ? reason.message : 'Could not save your profile.';
-    } finally { saving = false; }
+      editorError = reason instanceof Error ? reason.message : 'Could not save your changes.';
+    }
+  }
+
+  function submitEdit(event: SubmitEvent) {
+    event.preventDefault();
+    const value = draft.trim();
+    if (field === 'nickname') {
+      if (value === displayedName || (!value && !user.nickname)) cancelEdit();
+      else confirmingNickname = true;
+    } else if (field) {
+      void saveField({ [field]: value || null });
+    }
   }
 </script>
 
 <Modal title="Profile" {close}>
-  <form class="form-stack" onsubmit={saveProfile}>
-    <div class="profile-picture-row">
-      <span class="profile-picture profile-picture-preview" aria-hidden="true">{#if currentAvatar}<img src={currentAvatar} alt="" />{:else}{displayedName.trim().slice(0, 1).toUpperCase() || 'U'}{/if}</span>
-      <label class="upload-button">{reading ? 'Preparing image…' : 'Upload avatar'}<input type="file" accept="image/*" disabled={saving} onchange={pickAvatar} /></label>
+  <div class="profile-identity">
+    <label class="profile-upload" aria-busy={preparing || saving && !field}>
+      <span class="profile-picture profile-picture-preview" aria-hidden="true">
+        {#if user.avatarDataUrl}<img src={user.avatarDataUrl} alt="" />{:else}{displayedName.slice(0, 1).toUpperCase() || 'U'}{/if}
+      </span>
+      <span class="avatar-pencil"><Icon name="edit" /></span>
+      <input type="file" accept="image/*" aria-label="Change profile photo" disabled={preparing || saving} onchange={pickAvatar} />
+    </label>
+    {#if preparing || saving && !field}<p class="muted" role="status">Updating photo…</p>{/if}
+    {#if avatarError}<p class="error" role="alert">{avatarError}</p>{/if}
+    <div class="profile-name">
+      <strong>{displayedName}</strong>
+      <button class="icon-button nickname-pencil" type="button" aria-label="Edit nickname" aria-haspopup="dialog"
+        disabled={saving || preparing} onclick={() => edit('nickname')}><Icon name="edit" /></button>
     </div>
-    <label>Nickname<input value={displayedName} maxlength={40} placeholder={user.login} oninput={(event) => { editedName = true; nickname = event.currentTarget.value; }} /></label>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="primary-button" disabled={saving || reading}>{saving ? 'Saving…' : 'Save profile'}</button>
-  </form>
-  <button class="text-button sign-out" type="button" onclick={confirmSignOut}>Log Out</button>
+  </div>
+
+  <ul class="profile-contacts">
+    {#each contacts as contact (contact.field)}
+      <li><button type="button" aria-haspopup="dialog" disabled={saving || preparing} onclick={() => edit(contact.field)}>
+        <span class="contact-icon"><Icon name={contact.icon} /></span>
+        <span class="contact-details"><small>{contact.label}</small><strong class:muted={!user[contact.field]}>{user[contact.field] || 'Add ' + contact.label.toLowerCase()}</strong></span>
+        <span class="contact-next"><Icon name="next" /></span>
+      </button></li>
+    {/each}
+  </ul>
+
+  <button class="profile-logout" type="button" aria-haspopup="dialog" disabled={saving || preparing} onclick={confirmSignOut}><Icon name="logout" /> Log Out</button>
 </Modal>
+
+{#if field === 'nickname' && confirmingNickname}
+  <Modal title="Confirm new nickname" close={returnToNickname}>
+    <p class="nickname-confirmation">Use <strong>{draft.trim() || user.login}</strong> as your nickname?</p>
+    {#if editorError}<p class="error" role="alert">{editorError}</p>{/if}
+    <div class="confirmation-actions">
+      <button class="secondary-button" type="button" disabled={saving} onclick={returnToNickname}>Back</button>
+      <button class="primary-button" type="button" disabled={saving} onclick={() => saveField({ nickname: draft.trim() })}>{saving ? 'Saving…' : 'Confirm'}</button>
+    </div>
+  </Modal>
+{:else if field}
+  {@const label = field === 'nickname' ? 'Nickname' : field === 'email' ? 'Email' : 'Phone number'}
+  <Modal title={`Edit ${label.toLowerCase()}`} close={cancelEdit}>
+    <form class="form-stack" onsubmit={submitEdit}>
+      <label>{label}
+        <!-- svelte-ignore a11y_autofocus (The user explicitly opened this field editor.) -->
+        <input bind:value={draft} type={field === 'email' ? 'email' : field === 'phoneNumber' ? 'tel' : 'text'}
+          autocomplete={field === 'nickname' ? 'nickname' : field === 'email' ? 'email' : 'tel'}
+          maxlength={field === 'nickname' ? 40 : field === 'email' ? 254 : 32} disabled={saving} autofocus />
+      </label>
+      {#if editorError}<p class="error" role="alert">{editorError}</p>{/if}
+      <div class="profile-editor-actions">
+        <button class="secondary-button" type="button" disabled={saving} onclick={cancelEdit}>Cancel</button>
+        <button class="primary-button" disabled={saving}>{saving ? 'Saving…' : field === 'nickname' ? 'Continue' : 'Save'}</button>
+      </div>
+    </form>
+  </Modal>
+{/if}

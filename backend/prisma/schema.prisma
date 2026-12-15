@@ -13,6 +13,8 @@ model User {
   password                  String
   nickname                  String?
   avatarDataUrl             String?
+  phoneNumber               String?
+  email                     String?
   coingeckoApiKey           String?
   displayCurrency           String   @default("RUB")
   assetColorGreenThreshold  Float    @default(50000)
@@ -22,6 +24,19 @@ model User {
   updatedAt                 DateTime @updatedAt
   assets                    Asset[]
   assetEvents               AssetEvent[]
+}
+
+model MarketHistoryState {
+  series          String @id
+  archivedThrough String
+}
+
+model MarketObservation {
+  series String
+  month  String
+  value  Json
+
+  @@id([series, month])
 }
 
 model AssetEvent {

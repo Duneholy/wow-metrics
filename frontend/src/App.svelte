@@ -3,7 +3,7 @@
   import { fly } from 'svelte/transition';
   import type { Asset, DashboardPayload, DisplayCurrency, ExchangeRates, User } from '../../shared/types';
   import { getApiToken, request, setApiToken, setSessionExpiredCallback } from './api';
-  import { assetEmoji, categories, formatDate, formatQuantity, formatReturn, moneyFormatter, portfolioSummary, upcomingDeposits } from './portfolio';
+  import { assetEmoji, categories, formatDate, formatPortfolioDate, formatQuantity, formatReturn, moneyFormatter, moscowCalendarDate, portfolioSummary, upcomingDeposits } from './portfolio';
   import Analytics from './Analytics.svelte';
   import AssetDetails from './AssetDetails.svelte';
   import Icon from './Icon.svelte';
@@ -39,15 +39,22 @@
   let rateError = $state(false);
   let rateRequest: AbortController | undefined;
   let displayCurrency = $derived(dashboard?.user.displayCurrency ?? 'RUB');
+  let onAnalytics = $derived(page === 'analytics');
   let money = $derived(moneyFormatter(displayCurrency, exchangeRates));
   let settingsBusy = $state(false);
   let settingsError = $state('');
   let settingsSaved = $state(false);
   let dashboardRevision = 0;
   let transitionDuration = $state(165);
+  let today = $state(moscowCalendarDate());
+
+  function updateToday() {
+    today = moscowCalendarDate();
+  }
 
   $effect(() => {
-    if (!token || displayCurrency === 'RUB') return;
+    const showRates = onAnalytics;
+    if (!token || (!showRates && displayCurrency === 'RUB')) return;
     loadExchangeRates();
     return () => rateRequest?.abort();
   });
@@ -117,10 +124,14 @@
     const updateMotion = () => { transitionDuration = preferences.matches ? 0 : 165; };
     updateMotion();
     preferences.addEventListener('change', updateMotion);
+    const calendarTimer = window.setInterval(updateToday, 30_000);
     setSessionExpiredCallback(signOut);
     if (token) void loadDashboard();
     else void loadAuthStatus();
-    return () => preferences.removeEventListener('change', updateMotion);
+    return () => {
+      preferences.removeEventListener('change', updateMotion);
+      window.clearInterval(calendarTimer);
+    };
   });
 
   async function authenticate(event: SubmitEvent) {
@@ -142,8 +153,9 @@
   }
 
   function showSavedProfile(profile: User) {
-    if (dashboard?.user.login === profile.login) dashboard = { ...dashboard, user: { ...dashboard.user, ...profile } };
-    if (panel === 'profile') panel = null;
+    if (dashboard?.user.login !== profile.login) return;
+    dashboard = { ...dashboard, user: { ...dashboard.user, ...profile } };
+    if (loading) void loadDashboard();
   }
 
   async function saveSettings(event: SubmitEvent) {
@@ -173,7 +185,7 @@
   }
 </script>
 
-<svelte:window onhashchange={navigate} />
+<svelte:window onhashchange={navigate} onfocus={updateToday} />
 
 {#if !token}
   <main class="auth-shell">
@@ -193,16 +205,18 @@
 {:else}
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#home" aria-label="Titan Portfolio home"><img class="brand-mark" src="/titan-portfolio-logo.png" alt="" width="38" height="38" /><span>Titan Portfolio</span></a>
-      <div class="topbar-actions">
-        <button class="icon-button notification-button" type="button" aria-label={notices.length ? `Notifications (${notices.length})` : 'Notifications'} title="Notifications" onclick={() => { panel = 'notifications'; }}><Icon name="bell" />{#if notices.length}<span class="notification-dot"></span>{/if}</button>
-        <button class="icon-button profile-picture" type="button" aria-label="Profile" title="Profile" disabled={!dashboard} onclick={() => { panel = 'profile'; }}>
-          {#if dashboard?.user.avatarDataUrl}<img src={dashboard.user.avatarDataUrl} alt="" />{:else}<span aria-hidden="true">{displayName.slice(0, 1).toUpperCase() || 'U'}</span>{/if}
-        </button>
-      </div>
+      <button class="topbar-profile" type="button" aria-label={displayName ? `Profile for ${displayName}` : 'Profile'}
+        aria-haspopup="dialog" disabled={!dashboard} onclick={() => { panel = 'profile'; }}>
+        <span class="profile-picture" aria-hidden="true">
+          {#if dashboard?.user.avatarDataUrl}<img src={dashboard.user.avatarDataUrl} alt="" />{:else}{displayName.slice(0, 1).toUpperCase() || 'U'}{/if}
+        </span>
+        <span class="topbar-name">{displayName}</span>
+        <Icon name="next" />
+      </button>
+      <button class="icon-button notification-button" type="button" aria-label={notices.length ? `Notifications (${notices.length})` : 'Notifications'} title="Notifications" aria-haspopup="dialog" onclick={() => { panel = 'notifications'; }}><Icon name="bell" />{#if notices.length}<span class="notification-dot"></span>{/if}</button>
     </header>
 
-    <main class="main-content" aria-busy={loading && !dashboard}>
+    <main class="main-content" class:portfolio-home={page === 'home' && !current} aria-busy={loading && !dashboard}>
       {#if loadError}<div class="load-error" role="alert"><span>{loadError}</span><button class="text-button" type="button" onclick={loadDashboard}>Retry</button></div>{/if}
       {#if page !== 'analytics' && displayCurrency !== 'RUB' && !exchangeRates}
         <div class="load-error" role="status">
@@ -242,7 +256,7 @@
               {/if}
             </section>
           {:else if page === 'analytics'}
-            <Analytics />
+            <Analytics {displayCurrency} {exchangeRates} {rateError} retryRates={loadExchangeRates} />
           {:else if page === 'history'}
             <History {money} />
           {:else if page === 'settings'}
@@ -266,10 +280,8 @@
               </form>
             </section>
           {:else}
-            <section class="welcome" id="home" aria-labelledby="screen-title">
-              <h1 id="screen-title" tabindex="-1">{displayName ? `Hello, ${displayName}!` : 'Hello!'}</h1>
-              <p>Your Portfolio:</p>
-            </section>
+            <h1 class="visually-hidden" id="screen-title" tabindex="-1">Portfolio</h1>
+            <time class="portfolio-date" datetime={today}>{formatPortfolioDate(today)}</time>
             <nav class="categories" aria-label="Asset categories">
               {#each categories as category (category.id)}
                 <a class="category-card" href={`#${category.slug}`} style:--tone={category.color}>
