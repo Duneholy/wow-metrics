@@ -9,7 +9,7 @@
     "start": "node dist/index.js",
     "prestart": "npm run build",
     "prisma:generate": "prisma generate",
-    "test": "tsx --test src/assetIcons.test.ts src/services/marketData.test.ts src/services/marketHistory.test.ts"
+    "test": "tsx --test src/assetIcons.test.ts src/services/assetService.test.ts src/services/categoryChanges.test.ts src/services/marketData.test.ts src/services/marketHistory.test.ts"
   },
   "keywords": [],
   "author": "Yury Mikhno",

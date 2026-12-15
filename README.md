@@ -54,7 +54,9 @@ cp -n backend/.env.example backend/.env
 npm --prefix frontend ci
 ```
 
-For each launch, run these commands from the repository root in two separate Terminal tabs:
+Open `scripts/launch-macos.command` in Finder to start both servers and open Titan Portfolio in your default browser. If the app is already running, the launcher opens the browser directly. Startup logs are under `~/Library/Logs/Titan Portfolio`.
+
+For a manual launch, run these commands from the repository root in two separate Terminal tabs:
 
 | Terminal tab | Command |
 | --- | --- |

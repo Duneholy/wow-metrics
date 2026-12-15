@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { isSupportedAssetIcon } from "../assetIcons.js";
+import assetEmojiCatalog from "../assetEmojiCatalog.json" with { type: "json" };
 
 const assetIconNameSchema = z.string().trim().toLowerCase()
   .transform((name) => name || null)
   .refine((name) => name === null || isSupportedAssetIcon(name), "Unknown asset icon")
   .nullish();
+const depositInterestMode = z.enum(["MONTHLY", "AT_MATURITY"]).optional();
+const assetEmojis = new Set(assetEmojiCatalog.flatMap(({ items }) => items.map(({ symbol }) => symbol)));
+const assetEmojiSchema = z.string().refine((value) => assetEmojis.has(value), "Unknown asset emoji").nullish();
 
 export const loginSchema = z.object({
   login: z.string().min(1),
@@ -21,10 +25,12 @@ export const assetCreateSchema = z
     manualValueRub: z.number().nonnegative().nullish(),
     acquisitionDate: z.string().nullish(),
     depositRateAnnual: z.number().min(0).max(100).nullish(),
+    depositInterestMode,
     depositCloseDate: z.string().nullish(),
     taxProfitPercent: z.number().min(0).max(100).nullish(),
     note: z.string().nullish(),
     iconName: assetIconNameSchema,
+    emoji: assetEmojiSchema,
     purchaseCostRub: z.number().nonnegative().nullish(),
     expectedPriceRub: z.number().nonnegative().nullish(),
   })
@@ -43,10 +49,12 @@ export const assetUpdateSchema = z.object({
   manualValueRub: z.number().nonnegative().nullish(),
   acquisitionDate: z.string().nullish(),
   depositRateAnnual: z.number().min(0).max(100).nullish(),
+  depositInterestMode,
   depositCloseDate: z.string().nullish(),
   taxProfitPercent: z.number().min(0).max(100).nullish(),
   note: z.string().nullish(),
   iconName: assetIconNameSchema,
+  emoji: assetEmojiSchema,
   purchaseCostRub: z.number().nonnegative().nullish(),
   expectedPriceRub: z.number().nonnegative().nullish(),
 });

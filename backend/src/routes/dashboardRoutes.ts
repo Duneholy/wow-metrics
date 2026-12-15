@@ -8,6 +8,7 @@ import { loadFedstatCumulativeCpiIndex } from "../fedstatCpi.js";
 import {
   summarizeAssetTransactions,
   computeAssetCurrentValueRub,
+  computeDepositCurrentValue,
   fallbackAssetValue,
   inflationBaseDateForAsset,
   computeCryptoInflationFromTransactions,
@@ -26,10 +27,12 @@ import {
 } from "../services/cryptoService.js";
 import {
   getMoexUnitPriceRub,
-  getMoexHistoricalUnitPriceRub
+  getMoexHistoricalUnitPriceRub,
+  formatDateYmd
 } from "../services/moexService.js";
 
 import { prisma } from "../prisma.js";
+import { compareCategoryValues, loadCategoryBaselines, moscowDay } from "../services/categoryChanges.js";
 import { DASHBOARD_CPI_BUDGET_MS, DASHBOARD_ASSET_PRICE_BUDGET_MS } from "../config.js";
 
 export const dashboardRoutes = Router();
@@ -52,6 +55,8 @@ setInterval(() => {
 
 dashboardRoutes.get("/dashboard", async (req, res) => {
   const userId = getUserId(req);
+  const asOf = new Date();
+  const asOfDay = moscowDay(asOf);
   const [user, assets] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId } }),
     prisma.asset.findMany({
@@ -60,17 +65,20 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
       include: { cryptoTransactions: true },
     }),
   ]);
+  if (!user) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  const baselines = loadCategoryBaselines(userId, assets, asOf, user.coingeckoApiKey).catch((error) => {
+    console.error("Could not calculate historical category values:", error);
+    return null;
+  });
 
   const [cpiByYear, fedstatCpi] = await Promise.all([
     withTimeout(getRussiaCpiByYear(), DASHBOARD_CPI_BUDGET_MS, {}),
     withTimeout(loadFedstatCumulativeCpiIndex(), DASHBOARD_CPI_BUDGET_MS, null),
   ]);
 
-  if (!user) {
-    res.status(404).json({ error: "User not found" });
-    return;
-  }
-  const asOf = new Date();
   const priceIndex = (d: Date) => priceLevelForDate(d, fedstatCpi, cpiByYear);
   
   const cryptoIdsToPrefetch = [...new Set(assets.filter(a => a.category === "CRYPTO" && a.coingeckoId).map(a => resolveCoingeckoId(a.coingeckoId!)))];
@@ -81,24 +89,32 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
   const enrichedAssets: AssetView[] = await Promise.all(
     assets.map(async (row) => {
       const asset = stripCryptoTransactions(row);
-      const txs = row.cryptoTransactions ?? [];
+      const txs = row.cryptoTransactions.filter(({ executedAt }) => executedAt <= asOf);
       let effectiveAsset: Asset = asset;
       let cryptoCostBasisRub: number | undefined;
       let stockCostBasisRub: number | undefined;
       let stockInflationAdjustedCostBasisRub: number | undefined;
-      if ((asset.category === "CRYPTO" || asset.category === "STOCK") && txs.length > 0) {
-        const { netQty, costBasisRub } = summarizeAssetTransactions(txs as any);
+      const market = asset.category === "CRYPTO" || asset.category === "STOCK";
+      if (market && row.cryptoTransactions.length > 0) {
+        const { netQty, costBasisRub } = summarizeAssetTransactions(txs);
         if (asset.category === "CRYPTO") cryptoCostBasisRub = costBasisRub;
         if (asset.category === "STOCK") stockCostBasisRub = costBasisRub;
         effectiveAsset = { ...asset, quantity: Math.max(0, netQty) };
       }
-      const { value: currentValueRub, source, valuationDate } = await withTimeout(
-        computeAssetCurrentValueRub(effectiveAsset, user.coingeckoApiKey),
-        DASHBOARD_ASSET_PRICE_BUDGET_MS,
-        fallbackAssetValue(effectiveAsset, user.coingeckoApiKey)
-      );
+      const beforeAcquisition = asset.acquisitionDate && formatDateYmd(asset.acquisitionDate) > asOfDay
+        && !(market && row.cryptoTransactions.length > 0);
+      const noCurrentHolding = beforeAcquisition || (market && effectiveAsset.quantity <= 0);
+      const pricing = noCurrentHolding
+        ? fallbackAssetValue({ ...effectiveAsset, manualValueRub: 0 }, asOf)
+        : await withTimeout(
+          computeAssetCurrentValueRub(effectiveAsset, user.coingeckoApiKey, asOf),
+          DASHBOARD_ASSET_PRICE_BUDGET_MS,
+          fallbackAssetValue(effectiveAsset, asOf)
+        );
+      const { value: currentValueRub, source, valuationDate } = pricing;
       const baseDate = inflationBaseDateForAsset(asset);
-      const idxNow = priceIndex(valuationDate);
+      const inflationDate = asset.category === "DEPOSIT" ? (asOf < baseDate ? baseDate : asOf) : valuationDate;
+      const idxNow = priceIndex(inflationDate);
       const idxPurchase = priceIndex(baseDate);
       let inflationFactor = idxNow > 0 && idxPurchase > 0 ? idxNow / idxPurchase : 1;
       let inflationAdjustedRub = inflationFactor > 0 ? currentValueRub / inflationFactor : currentValueRub;
@@ -130,6 +146,9 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
         ...(typeof stockCostBasisRub === "number" ? { stockCostBasisRub } : {}),
         ...(typeof stockInflationAdjustedCostBasisRub === "number" ? { stockInflationAdjustedCostBasisRub } : {}),
         ...otherPerformance,
+        ...(asset.category === "DEPOSIT" && asset.depositCloseDate && asset.depositCloseDate > baseDate
+          ? { depositMaturityValueRub: computeDepositCurrentValue(asset, asset.depositCloseDate).value }
+          : {}),
         currentValueRub,
         inflationAdjustedRub,
         inflationFactor,
@@ -140,6 +159,8 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
 
   const totalMoneyRub = enrichedAssets.reduce((sum, asset) => sum + asset.currentValueRub, 0);
   const totalMoneyInflationAdjustedRub = enrichedAssets.reduce((sum, asset) => sum + asset.inflationAdjustedRub, 0);
+  const historicalValues = await baselines;
+  const categoryChanges = historicalValues ? compareCategoryValues(enrichedAssets, historicalValues) : undefined;
 
   res.json({
     user: stripUserPassword(user),
@@ -147,6 +168,7 @@ dashboardRoutes.get("/dashboard", async (req, res) => {
     assets: enrichedAssets,
     totalMoneyRub,
     totalMoneyInflationAdjustedRub,
+    categoryChanges,
   });
 });
 

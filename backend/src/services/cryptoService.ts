@@ -131,6 +131,18 @@ export function formatCgHistoryDate(date: Date): string {
   return `${d}-${m}-${y}`;
 }
 
+export async function getCryptoHistoricalUnitPriceRub(
+  resolvedId: string, day: string, apiKey: string | null | undefined, signal: AbortSignal,
+): Promise<number | null> {
+  const url = `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(resolvedId)}/history?date=${day}&localization=false`;
+  const headers: Record<string, string> = apiKey ? { "x-cg-demo-api-key": apiKey } : {};
+  const response = await fetch(url, { headers, signal });
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { market_data?: { current_price?: { rub?: number } } };
+  const price = payload.market_data?.current_price?.rub;
+  return typeof price === "number" && Number.isFinite(price) && price > 0 ? price : null;
+}
+
 export function getCryptoCompareSymbols(resolvedId: string): string[] {
   const map: Record<string, string[]> = {
     bitcoin: ["BTC"],

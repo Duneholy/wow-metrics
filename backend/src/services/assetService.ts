@@ -13,10 +13,11 @@ export type AssetView = Asset & {
   stockCostBasisRub?: number;
   stockInflationAdjustedCostBasisRub?: number;
   expectedProfitInflationRub?: number | null;
+  depositMaturityValueRub?: number;
 };
 
 export function summarizeAssetTransactions(
-  txs: Array<{ type: CryptoTransactionType; quantity: number; totalRub: number }>
+  txs: readonly { type: string; quantity: number; totalRub: number }[]
 ): { netQty: number; costBasisRub: number } {
   let buyQ = 0;
   let sellQ = 0;
@@ -128,24 +129,59 @@ export function inflationBaseDateForAsset(asset: Asset): Date {
   return asset.acquisitionDate ?? asset.createdAt;
 }
 
-export function computeDepositCurrentValue(asset: Asset): { value: number; valuationDate: Date } {
+const depositCalendar = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeZone: "Europe/Moscow" });
+const dayMs = 86_400_000;
+
+export function computeDepositCurrentValue(asset: Asset, now = new Date()): { value: number; valuationDate: Date } {
   const principal = asset.manualValueRub ?? 0;
-  const rate = asset.depositRateAnnual ?? 0;
+  const annualRate = (asset.depositRateAnnual ?? 0) / 100;
   const start = asset.acquisitionDate ?? asset.createdAt;
-  const endLimit = asset.depositCloseDate ?? new Date();
-  const now = new Date();
+  const endLimit = asset.depositCloseDate ?? now;
   const effectiveEnd = endLimit < now ? endLimit : now;
-  const days = Math.max(0, Math.floor((effectiveEnd.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-  const annual = rate / 100;
-  const accrued = principal * Math.pow(1 + annual / 365, days);
+
+  if (asset.depositInterestMode === "AT_MATURITY") {
+    if (!asset.depositCloseDate || asset.depositCloseDate <= start) {
+      return { value: principal, valuationDate: effectiveEnd };
+    }
+    const openingDay = Date.parse(asset.acquisitionDate?.toISOString().slice(0, 10) ?? depositCalendar.format(start));
+    const maturityDay = Date.parse(asset.depositCloseDate.toISOString().slice(0, 10));
+    const today = Date.parse(depositCalendar.format(now));
+    const elapsedDays = Math.max(0, Math.min(today, maturityDay) - openingDay) / dayMs;
+    // At-maturity interest is spread evenly over the term for valuation.
+    const interest = principal * annualRate * elapsedDays / 365;
+    const value = principal + interest;
+    return { value: Number.isFinite(value) ? value : principal, valuationDate: effectiveEnd };
+  }
+
+  if (effectiveEnd <= start) return { value: principal, valuationDate: effectiveEnd };
+  const monthlyRate = annualRate / 12;
+  const openingDay = start.getUTCDate();
+  function anniversary(months: number) {
+    const date = new Date(start);
+    date.setUTCMonth(start.getUTCMonth() + months, 1);
+    const monthEnd = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    date.setUTCDate(Math.min(openingDay, monthEnd));
+    return date;
+  }
+
+  let months = (effectiveEnd.getUTCFullYear() - start.getUTCFullYear()) * 12
+    + effectiveEnd.getUTCMonth() - start.getUTCMonth();
+  if (anniversary(months) > effectiveEnd) months--;
+  let accrued = principal * Math.pow(1 + monthlyRate, months);
+  if (asset.depositCloseDate && now >= asset.depositCloseDate) {
+    // At maturity, credit the portion between the last anniversary and the closing date.
+    const last = anniversary(months).getTime();
+    const next = anniversary(months + 1).getTime();
+    accrued *= 1 + monthlyRate * ((effectiveEnd.getTime() - last) / (next - last));
+  }
   return { value: Number.isFinite(accrued) ? accrued : principal, valuationDate: effectiveEnd };
 }
 
 export async function computeAssetCurrentValueRub(
   asset: Asset,
-  apiKey?: string | null
+  apiKey?: string | null,
+  now = new Date()
 ): Promise<{ value: number; source: AssetView["pricingSource"]; valuationDate: Date }> {
-  const now = new Date();
   if (asset.category === "CRYPTO") {
     const unit = await getCryptoUnitPriceRub(asset.coingeckoId ?? undefined, apiKey);
     if (unit !== null) return { value: unit * asset.quantity, source: "COINGECKO", valuationDate: now };
@@ -155,7 +191,7 @@ export async function computeAssetCurrentValueRub(
     if (unit !== null) return { value: unit * asset.quantity, source: "MOEX", valuationDate: now };
   }
   if (asset.category === "DEPOSIT") {
-    const deposit = computeDepositCurrentValue(asset);
+    const deposit = computeDepositCurrentValue(asset, now);
     return { value: deposit.value, source: "DEPOSIT", valuationDate: deposit.valuationDate };
   }
   return { value: asset.manualValueRub ?? 0, source: "MANUAL", valuationDate: now };
@@ -163,11 +199,10 @@ export async function computeAssetCurrentValueRub(
 
 export function fallbackAssetValue(
   asset: Asset,
-  apiKey?: string | null
+  now = new Date()
 ): { value: number; source: AssetView["pricingSource"]; valuationDate: Date } {
-  const now = new Date();
   if (asset.category === "DEPOSIT") {
-    const deposit = computeDepositCurrentValue(asset);
+    const deposit = computeDepositCurrentValue(asset, now);
     return { value: deposit.value, source: "DEPOSIT", valuationDate: deposit.valuationDate };
   }
   return { value: asset.manualValueRub ?? 0, source: "MANUAL", valuationDate: now };

@@ -28,3 +28,15 @@ test("asset writes reject references to retired icons", () => {
   assert.equal(assetCreateSchema.safeParse({ ...newAsset, iconName }).success, false);
   assert.equal(assetUpdateSchema.safeParse({ iconName }).success, false);
 });
+
+test("asset emoji can be selected from the catalog or reset to automatic", () => {
+  for (const emoji of ["🫍", "🇯🇵", "#️⃣"]) {
+    assert.equal(assetCreateSchema.parse({ ...newAsset, emoji }).emoji, emoji);
+    assert.equal(assetUpdateSchema.parse({ emoji }).emoji, emoji);
+  }
+  assert.equal(assetUpdateSchema.parse({ emoji: null }).emoji, null);
+  assert.equal(assetUpdateSchema.parse({}).emoji, undefined);
+  for (const emoji of ["🙂", "🧑", "🪙🪙", "coin"]) {
+    assert.equal(assetUpdateSchema.safeParse({ emoji }).success, false);
+  }
+});

@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { AssetActivity } from '../../shared/types';
+  import type { Asset, AssetActivity } from '../../shared/types';
   import { request } from './api';
   import Icon from './Icon.svelte';
   import { assetEmoji, formatDate, formatQuantity } from './portfolio';
 
-  let { money }: { money: (value: number | null) => string } = $props();
+  let { assets, money }: { assets: Asset[]; money: (value: number | null) => string } = $props();
+  let assetEmojis = $derived(new Map(assets.map(({ id, emoji }) => [id, emoji])));
 
   let items = $state.raw<AssetActivity[]>([]);
   let cursor = $state<string | null>(null);
@@ -49,7 +50,7 @@
           <li class="activity-day"><time datetime={item.occurredAt.slice(0, 10)}>{formatDate(item.occurredAt)}</time></li>
         {/if}
         <li class="activity-row">
-          <span class="asset-emoji" aria-hidden="true">{assetEmoji(item.assetId)}</span>
+          <span class="asset-emoji" aria-hidden="true">{assetEmoji(item.assetId, assetEmojis.get(item.assetId))}</span>
           <div class="activity-text"><strong>{item.assetName}</strong><small>{item.kind === 'TRADE_RECORDED' && item.transactionType ? trades[item.transactionType] : labels[item.kind]}{item.details ? ` · ${item.details}` : ''}</small></div>
           {#if item.amountRub !== null}<div class="activity-value"><strong>{money(item.amountRub)}</strong>{#if item.quantity !== null && item.quantity !== 0}<small>{formatQuantity(item.quantity)} units</small>{/if}</div>{/if}
         </li>

@@ -7,11 +7,18 @@ export const categories = [
   { id: "NON_FINANCIAL", slug: "other", name: "Other", color: "#CACACA" },
 ] as const satisfies readonly { id: AssetCategory; slug: string; name: string; color: string }[];
 
-const rubles = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
-const foreignCurrencies = {
-  USD: new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" }),
-  EUR: new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR", currencyDisplay: "narrowSymbol" }),
-};
+function makeMoneyFormats(options?: Intl.NumberFormatOptions) {
+  const foreignFormat = (currency: "USD" | "EUR") => new Intl.NumberFormat("en-GB", {
+    style: "currency", currency, currencyDisplay: "narrowSymbol", ...options,
+  });
+  return {
+    RUB: new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2, ...options }),
+    USD: foreignFormat("USD"),
+    EUR: foreignFormat("EUR"),
+  };
+}
+const moneyFormats = makeMoneyFormats();
+const wholeMoneyFormats = makeMoneyFormats({ minimumFractionDigits: 0, maximumFractionDigits: 0, signDisplay: "negative" });
 const quantities = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 8 });
 const percentages = new Intl.NumberFormat("en-GB", {
   style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1,
@@ -22,7 +29,6 @@ const moscowCalendar = new Intl.DateTimeFormat("en-GB", {
 });
 const fullMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
 
-export const formatMoney = (value: number | null) => value === null ? "—" : `${rubles.format(value)} ₽`;
 function rublesPerCurrencyUnit(currency: DisplayCurrency, rates: ExchangeRateReading | null) {
   if (currency === "RUB") return 1;
   const rate = rates?.rublesPerUnit[currency];
@@ -35,12 +41,13 @@ export function exchangeRate(base: DisplayCurrency, quote: DisplayCurrency, rate
   return baseRate === null || quoteRate === null ? null : baseRate / quoteRate;
 }
 
-export function moneyFormatter(currency: DisplayCurrency, rates: ExchangeRates | null): typeof formatMoney {
-  if (currency === "RUB") return formatMoney;
+export function moneyFormatter(currency: DisplayCurrency, rates: ExchangeRates | null, precision: "standard" | "whole" = "standard") {
+  const formats = precision === "whole" ? wholeMoneyFormats : moneyFormats;
   const rate = rublesPerCurrencyUnit(currency, rates);
-  if (rate === null) return formatMoney;
-  return (value) => value === null ? "—" : foreignCurrencies[currency].format(value / rate);
+  if (currency === "RUB" || rate === null) return (value: number | null) => value === null ? "—" : `${formats.RUB.format(value)} ₽`;
+  return (value: number | null) => value === null ? "—" : formats[currency].format(value / rate);
 }
+export const formatMoney = moneyFormatter("RUB", null);
 export const formatQuantity = (value: number) => quantities.format(value);
 export const formatReturn = (value: number | null) => value === null ? "—" : percentages.format(value);
 export function formatDate(value: string) {
@@ -59,7 +66,8 @@ export function formatPortfolioDate(value: string) {
 
 // A stable, per-asset choice avoids changing the list on every navigation.
 const emoji = ["🪙", "🍋", "🍇", "🪴", "💎", "🎲", "🌻", "📀", "🍒", "🔮", "🍊", "🎈", "🧩", "🍏", "🪩", "🦋"];
-export function assetEmoji(id: string) {
+export function assetEmoji(id: string, preferred?: string | null) {
+  if (preferred) return preferred;
   let hash = 0;
   for (const character of id) hash = (Math.imul(31, hash) + character.charCodeAt(0)) >>> 0;
   return emoji[hash % emoji.length];
@@ -82,6 +90,28 @@ export function assetProfit(asset: Asset, adjusted = false): number | null {
   // Tax applies to earned nominal interest, also when showing real profit.
   const taxRate = Math.max(0, Math.min(100, asset.taxProfitPercent ?? 0)) / 100;
   return gross - Math.max(0, asset.currentValueRub - basis) * taxRate;
+}
+
+export function depositBalanceChange(asset: Asset, adjusted = false): number | null {
+  const principal = costBasis(asset);
+  if (principal === null || principal <= 0) return null;
+  const balance = adjusted ? asset.inflationAdjustedRub : asset.currentValueRub;
+  return (balance - principal) / principal;
+}
+
+export function depositTerm(opened: string | null, closes: string | null, today = moscowCalendarDate()) {
+  const start = Date.parse(opened ?? "");
+  const maturity = Date.parse(closes ?? "");
+  const day = Date.parse(today);
+  if (!Number.isFinite(start) || !Number.isFinite(maturity) || !Number.isFinite(day) || maturity <= start) return null;
+  const totalDays = (maturity - start) / 86_400_000;
+  const elapsedDays = (Math.min(maturity, Math.max(start, day)) - start) / 86_400_000;
+  return { totalDays, elapsedDays, percent: elapsedDays * 100 / totalDays };
+}
+
+export function valueTone(value: number | null, neutralLimit = 0) {
+  if (value === null || Math.abs(value) < neutralLimit || value === 0) return undefined;
+  return value > 0 ? 'gain' : 'loss';
 }
 
 export function portfolioSummary(assets: readonly Asset[]) {

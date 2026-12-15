@@ -9,6 +9,8 @@ export const settingsRoutes = Router();
 const settingsUpdateSchema = z.object({
   coingeckoApiKey: z.string().nullable().optional(),
   displayCurrency: z.enum(["RUB", "USD", "EUR"]).optional(),
+  categoryComparisonPeriod: z.enum(["DAY", "MONTH", "YEAR"]).optional(),
+  assetProfitMode: z.enum(["NOMINAL", "REAL"]).optional(),
   assetColorGreenThreshold: z.number().min(0).optional(),
   assetColorBlueThreshold: z.number().min(0).optional(),
   assetColorPurpleThreshold: z.number().min(0).optional(),

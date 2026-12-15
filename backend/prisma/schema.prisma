@@ -17,6 +17,8 @@ model User {
   email                     String?
   coingeckoApiKey           String?
   displayCurrency           String   @default("RUB")
+  categoryComparisonPeriod  String   @default("MONTH")
+  assetProfitMode           String   @default("NOMINAL")
   assetColorGreenThreshold  Float    @default(50000)
   assetColorBlueThreshold   Float    @default(150000)
   assetColorPurpleThreshold Float    @default(300000)
@@ -24,6 +26,20 @@ model User {
   updatedAt                 DateTime @updatedAt
   assets                    Asset[]
   assetEvents               AssetEvent[]
+  portfolioSnapshots        PortfolioSnapshot[]
+}
+
+model PortfolioSnapshot {
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day            String
+  observedAt     DateTime
+  deposits       Float?
+  stocks         Float?
+  crypto         Float?
+  other          Float?
+
+  @@id([userId, day])
 }
 
 model MarketHistoryState {
@@ -67,10 +83,12 @@ model Asset {
   manualValueRub     Float?
   acquisitionDate    DateTime?
   depositRateAnnual  Float?
+  depositInterestMode String               @default("MONTHLY")
   depositCloseDate   DateTime?
   taxProfitPercent   Float?
   note               String?
   iconName           String?
+  emoji              String?
   purchaseCostRub    Float?
   expectedPriceRub   Float?
   createdAt          DateTime              @default(now())

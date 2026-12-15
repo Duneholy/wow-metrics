@@ -1,5 +1,7 @@
 import { Router } from "express";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import assetEmojiCatalog from "../assetEmojiCatalog.json" with { type: "json" };
 import { AssetCategory, CryptoTransactionType } from "../types.js";
 import { prisma } from "../prisma.js";
 import { recordAssetEvent, recordTradeEvent } from "../userActivity.js";
@@ -21,6 +23,10 @@ import {
 } from "../services/assetService.js";
 
 export const assetRoutes = Router();
+
+assetRoutes.get("/asset-emojis", (_req, res) => {
+  res.json(assetEmojiCatalog);
+});
 
 assetRoutes.post("/assets", async (req, res) => {
   const parsed = assetCreateSchema.safeParse(req.body);
@@ -67,10 +73,12 @@ assetRoutes.post("/assets", async (req, res) => {
         manualValueRub: createPayload.manualValueRub ?? null,
         acquisitionDate: createPayload.acquisitionDate ? new Date(createPayload.acquisitionDate) : null,
         depositRateAnnual: createPayload.depositRateAnnual ?? null,
+        ...(createPayload.category === "DEPOSIT" && { depositInterestMode: createPayload.depositInterestMode }),
         depositCloseDate: createPayload.depositCloseDate ? new Date(createPayload.depositCloseDate) : null,
         taxProfitPercent: createPayload.taxProfitPercent ?? null,
         note: normalizeNullableString(createPayload.note),
         iconName: normalizeNullableString(createPayload.iconName),
+        emoji: createPayload.emoji,
         purchaseCostRub: createPayload.purchaseCostRub ?? null,
         expectedPriceRub: createPayload.expectedPriceRub ?? null,
       },
@@ -112,7 +120,7 @@ assetRoutes.patch("/assets/:assetId", async (req, res) => {
     }
   }
   const merged = { ...existing, ...patchBody };
-  if (merged.category !== "CRYPTO" && merged.quantity <= 0) {
+  if (merged.category !== "CRYPTO" && merged.category !== "STOCK" && merged.quantity <= 0) {
     res.status(400).json({ error: "Quantity must be positive" });
     return;
   }
@@ -151,12 +159,15 @@ assetRoutes.patch("/assets/:assetId", async (req, res) => {
           ? { acquisitionDate: patchBody.acquisitionDate ? new Date(patchBody.acquisitionDate) : null }
           : {}),
         ...(patchBody.depositRateAnnual !== undefined ? { depositRateAnnual: patchBody.depositRateAnnual ?? null } : {}),
+        ...(merged.category === "DEPOSIT" && patchBody.depositInterestMode !== undefined
+          ? { depositInterestMode: patchBody.depositInterestMode } : {}),
         ...(patchBody.depositCloseDate !== undefined
           ? { depositCloseDate: patchBody.depositCloseDate ? new Date(patchBody.depositCloseDate) : null }
           : {}),
         ...(patchBody.taxProfitPercent !== undefined ? { taxProfitPercent: patchBody.taxProfitPercent ?? null } : {}),
         ...(patchBody.note !== undefined ? { note: normalizeNullableString(patchBody.note) } : {}),
         ...(patchBody.iconName !== undefined ? { iconName: normalizeNullableString(patchBody.iconName) } : {}),
+        ...(patchBody.emoji !== undefined ? { emoji: patchBody.emoji } : {}),
         ...(patchBody.purchaseCostRub !== undefined ? { purchaseCostRub: patchBody.purchaseCostRub ?? null } : {}),
         ...(patchBody.expectedPriceRub !== undefined ? { expectedPriceRub: patchBody.expectedPriceRub ?? null } : {}),
       },
@@ -170,16 +181,16 @@ assetRoutes.patch("/assets/:assetId", async (req, res) => {
 assetRoutes.delete("/assets/:assetId", async (req, res) => {
   const { assetId } = req.params;
   const userId = getUserId(req);
-  const asset = await prisma.asset.findFirst({ where: { id: assetId, userId } });
-  if (!asset) {
+  try {
+    await prisma.$transaction(async (db) => {
+      const removed = await db.asset.delete({ where: { id: assetId, userId } });
+      await recordAssetEvent(db, removed, "ASSET_REMOVED");
+    });
+    res.status(204).send();
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2025") throw error;
     res.status(404).json({ error: "Asset not found" });
-    return;
   }
-  await prisma.$transaction(async (db) => {
-    const removed = await db.asset.delete({ where: { id: assetId } });
-    await recordAssetEvent(db, removed, "ASSET_REMOVED");
-  });
-  res.status(204).send();
 });
 
 

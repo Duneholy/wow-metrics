@@ -8,14 +8,15 @@ export function formatDateYmd(date: Date): string {
 export async function fetchMoexHistoricalUnitPriceRub(
   ticker: string,
   target: Date,
-  halfWindowDays: number
+  halfWindowDays: number,
+  { asOf = false, signal }: { asOf?: boolean; signal?: AbortSignal } = {}
 ): Promise<number | null> {
   const from = new Date(target.getTime() - halfWindowDays * 24 * 60 * 60 * 1000);
-  const till = new Date(target.getTime() + halfWindowDays * 24 * 60 * 60 * 1000);
+  const till = asOf ? target : new Date(target.getTime() + halfWindowDays * 24 * 60 * 60 * 1000);
   const url =
     `https://iss.moex.com/iss/history/engines/stock/markets/shares/securities/${encodeURIComponent(ticker)}.json` +
     `?iss.meta=off&from=${encodeURIComponent(formatDateYmd(from))}&till=${encodeURIComponent(formatDateYmd(till))}`;
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (!response.ok) return null;
   const payload = (await response.json()) as {
     history?: { columns?: string[]; data?: Array<Array<number | string | null>> };
@@ -34,7 +35,7 @@ export async function fetchMoexHistoricalUnitPriceRub(
     const rawDate = row[idxTradeDate];
     if (typeof rawDate !== "string") continue;
     const tradeMs = Date.parse(`${rawDate}T00:00:00Z`);
-    if (!Number.isFinite(tradeMs)) continue;
+    if (!Number.isFinite(tradeMs) || (asOf && tradeMs > targetMidnight)) continue;
     let price: number | null = null;
     for (const idx of priceIndexes) {
       const raw = row[idx];
