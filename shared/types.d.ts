@@ -1,12 +1,30 @@
 export type AssetCategory = "DEPOSIT" | "STOCK" | "CRYPTO" | "NON_FINANCIAL";
 export type CryptoTxKind = "BUY" | "SELL" | "DIVIDEND";
 export type CryptoTransactionType = CryptoTxKind;
+export type DisplayCurrency = "RUB" | "USD" | "EUR";
+export type ExchangeRates = { date: string; rublesPerUnit: Record<"USD" | "EUR", number> };
+export type InflationReading = { month: string; yearOverYearPercent: number };
 export type User = {
   login: string;
+  nickname?: string | null;
+  avatarDataUrl?: string | null;
   coingeckoApiKey?: string | null;
+  displayCurrency?: DisplayCurrency;
   assetColorGreenThreshold?: number;
   assetColorBlueThreshold?: number;
   assetColorPurpleThreshold?: number;
+};
+
+export type AssetActivity = {
+  id: string;
+  assetId: string;
+  assetName: string;
+  kind: "ASSET_ADDED" | "ASSET_UPDATED" | "ASSET_REMOVED" | "TRADE_RECORDED" | "TRADE_UPDATED" | "TRADE_REMOVED";
+  occurredAt: string;
+  transactionType: CryptoTxKind | null;
+  quantity: number | null;
+  amountRub: number | null;
+  details: string | null;
 };
 
 export type CryptoTransaction = {
@@ -31,6 +49,7 @@ export type Asset = {
   depositCloseDate?: string | null;
   taxProfitPercent?: number | null;
   iconName?: string | null;
+  note?: string | null;
   purchaseCostRub?: number | null;
   expectedPriceRub?: number | null;
   currentValueRub: number;

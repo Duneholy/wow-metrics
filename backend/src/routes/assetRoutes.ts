@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { AssetCategory, CryptoTransactionType } from "../types.js";
 import { prisma } from "../prisma.js";
+import { recordAssetEvent, recordTradeEvent } from "../userActivity.js";
 import { getUserId } from "../middlewares/auth.js";
 import { resolveCoingeckoId } from "../services/cryptoService.js";
 import {
@@ -54,24 +55,28 @@ assetRoutes.post("/assets", async (req, res) => {
     res.status(400).json({ error: error instanceof Error ? error.message : "Invalid asset data" });
     return;
   }
-  const asset = await prisma.asset.create({
-    data: {
-      userId,
-      name: createPayload.name,
-      category: createPayload.category as AssetCategory,
-      quantity: createPayload.quantity,
-      ticker: normalizeNullableString(createPayload.ticker),
-      coingeckoId: normalizeNullableString(createPayload.coingeckoId),
-      manualValueRub: createPayload.manualValueRub ?? null,
-      acquisitionDate: createPayload.acquisitionDate ? new Date(createPayload.acquisitionDate) : null,
-      depositRateAnnual: createPayload.depositRateAnnual ?? null,
-      depositCloseDate: createPayload.depositCloseDate ? new Date(createPayload.depositCloseDate) : null,
-      taxProfitPercent: createPayload.taxProfitPercent ?? null,
-      note: normalizeNullableString(createPayload.note),
-      iconName: normalizeNullableString(createPayload.iconName),
-      purchaseCostRub: createPayload.purchaseCostRub ?? null,
-      expectedPriceRub: createPayload.expectedPriceRub ?? null,
-    },
+  const asset = await prisma.$transaction(async (db) => {
+    const created = await db.asset.create({
+      data: {
+        userId,
+        name: createPayload.name,
+        category: createPayload.category as AssetCategory,
+        quantity: createPayload.quantity,
+        ticker: normalizeNullableString(createPayload.ticker),
+        coingeckoId: normalizeNullableString(createPayload.coingeckoId),
+        manualValueRub: createPayload.manualValueRub ?? null,
+        acquisitionDate: createPayload.acquisitionDate ? new Date(createPayload.acquisitionDate) : null,
+        depositRateAnnual: createPayload.depositRateAnnual ?? null,
+        depositCloseDate: createPayload.depositCloseDate ? new Date(createPayload.depositCloseDate) : null,
+        taxProfitPercent: createPayload.taxProfitPercent ?? null,
+        note: normalizeNullableString(createPayload.note),
+        iconName: normalizeNullableString(createPayload.iconName),
+        purchaseCostRub: createPayload.purchaseCostRub ?? null,
+        expectedPriceRub: createPayload.expectedPriceRub ?? null,
+      },
+    });
+    await recordAssetEvent(db, created, "ASSET_ADDED");
+    return created;
   });
   res.status(201).json(asset);
 });
@@ -131,28 +136,33 @@ assetRoutes.patch("/assets/:assetId", async (req, res) => {
     res.status(400).json({ error: error instanceof Error ? error.message : "Invalid asset data" });
     return;
   }
-  const updated = await prisma.asset.update({
-    where: { id: assetId },
-    data: {
-      ...(patchBody.name !== undefined ? { name: patchBody.name } : {}),
-      ...(patchBody.category !== undefined ? { category: patchBody.category as AssetCategory } : {}),
-      ...(patchBody.quantity !== undefined ? { quantity: patchBody.quantity } : {}),
-      ...(patchBody.ticker !== undefined ? { ticker: normalizeNullableString(patchBody.ticker) } : {}),
-      ...(patchBody.coingeckoId !== undefined ? { coingeckoId: normalizeNullableString(patchBody.coingeckoId) } : {}),
-      ...(patchBody.manualValueRub !== undefined ? { manualValueRub: patchBody.manualValueRub ?? null } : {}),
-      ...(patchBody.acquisitionDate !== undefined
-        ? { acquisitionDate: patchBody.acquisitionDate ? new Date(patchBody.acquisitionDate) : null }
-        : {}),
-      ...(patchBody.depositRateAnnual !== undefined ? { depositRateAnnual: patchBody.depositRateAnnual ?? null } : {}),
-      ...(patchBody.depositCloseDate !== undefined
-        ? { depositCloseDate: patchBody.depositCloseDate ? new Date(patchBody.depositCloseDate) : null }
-        : {}),
-      ...(patchBody.taxProfitPercent !== undefined ? { taxProfitPercent: patchBody.taxProfitPercent ?? null } : {}),
-      ...(patchBody.note !== undefined ? { note: normalizeNullableString(patchBody.note) } : {}),
-      ...(patchBody.iconName !== undefined ? { iconName: normalizeNullableString(patchBody.iconName) } : {}),
-      ...(patchBody.purchaseCostRub !== undefined ? { purchaseCostRub: patchBody.purchaseCostRub ?? null } : {}),
-      ...(patchBody.expectedPriceRub !== undefined ? { expectedPriceRub: patchBody.expectedPriceRub ?? null } : {}),
-    },
+  const updated = await prisma.$transaction(async (db) => {
+    const previous = await db.asset.findUniqueOrThrow({ where: { id: assetId } });
+    const saved = await db.asset.update({
+      where: { id: assetId },
+      data: {
+        ...(patchBody.name !== undefined ? { name: patchBody.name } : {}),
+        ...(patchBody.category !== undefined ? { category: patchBody.category as AssetCategory } : {}),
+        ...(patchBody.quantity !== undefined ? { quantity: patchBody.quantity } : {}),
+        ...(patchBody.ticker !== undefined ? { ticker: normalizeNullableString(patchBody.ticker) } : {}),
+        ...(patchBody.coingeckoId !== undefined ? { coingeckoId: normalizeNullableString(patchBody.coingeckoId) } : {}),
+        ...(patchBody.manualValueRub !== undefined ? { manualValueRub: patchBody.manualValueRub ?? null } : {}),
+        ...(patchBody.acquisitionDate !== undefined
+          ? { acquisitionDate: patchBody.acquisitionDate ? new Date(patchBody.acquisitionDate) : null }
+          : {}),
+        ...(patchBody.depositRateAnnual !== undefined ? { depositRateAnnual: patchBody.depositRateAnnual ?? null } : {}),
+        ...(patchBody.depositCloseDate !== undefined
+          ? { depositCloseDate: patchBody.depositCloseDate ? new Date(patchBody.depositCloseDate) : null }
+          : {}),
+        ...(patchBody.taxProfitPercent !== undefined ? { taxProfitPercent: patchBody.taxProfitPercent ?? null } : {}),
+        ...(patchBody.note !== undefined ? { note: normalizeNullableString(patchBody.note) } : {}),
+        ...(patchBody.iconName !== undefined ? { iconName: normalizeNullableString(patchBody.iconName) } : {}),
+        ...(patchBody.purchaseCostRub !== undefined ? { purchaseCostRub: patchBody.purchaseCostRub ?? null } : {}),
+        ...(patchBody.expectedPriceRub !== undefined ? { expectedPriceRub: patchBody.expectedPriceRub ?? null } : {}),
+      },
+    });
+    await recordAssetEvent(db, saved, "ASSET_UPDATED", previous);
+    return saved;
   });
   res.json(updated);
 });
@@ -165,7 +175,10 @@ assetRoutes.delete("/assets/:assetId", async (req, res) => {
     res.status(404).json({ error: "Asset not found" });
     return;
   }
-  await prisma.asset.delete({ where: { id: assetId } });
+  await prisma.$transaction(async (db) => {
+    const removed = await db.asset.delete({ where: { id: assetId } });
+    await recordAssetEvent(db, removed, "ASSET_REMOVED");
+  });
   res.status(204).send();
 });
 
@@ -216,16 +229,20 @@ assetRoutes.post("/assets/:assetId/transactions", async (req, res) => {
     ...existingTxs.map((t) => ({ type: t.type as CryptoTransactionType, quantity: t.quantity, totalRub: t.totalRub })),
     next,
   ]);
-  const tx = await prisma.cryptoTransaction.create({
-    data: {
-      assetId,
-      type: next.type,
-      executedAt: new Date(parsed.data.executedAt),
-      quantity: next.quantity,
-      totalRub: next.totalRub,
-    },
+  const tx = await prisma.$transaction(async (db) => {
+    const created = await db.cryptoTransaction.create({
+      data: {
+        assetId,
+        type: next.type,
+        executedAt: new Date(parsed.data.executedAt),
+        quantity: next.quantity,
+        totalRub: next.totalRub,
+      },
+    });
+    await recalcAssetQuantityFromTransactions(assetId, db);
+    await recordTradeEvent(db, asset, created, "TRADE_RECORDED");
+    return created;
   });
-  await recalcAssetQuantityFromTransactions(assetId);
   res.status(201).json(tx);
 });
 
@@ -269,16 +286,21 @@ assetRoutes.patch("/transactions/:txId", async (req, res) => {
     ...others.map((t) => ({ type: t.type as CryptoTransactionType, quantity: t.quantity, totalRub: t.totalRub })),
     { type: merged.type, quantity: merged.quantity, totalRub: merged.totalRub },
   ]);
-  const updated = await prisma.cryptoTransaction.update({
-    where: { id: txId },
-    data: {
-      type: merged.type,
-      quantity: merged.quantity,
-      totalRub: merged.totalRub,
-      executedAt: merged.executedAt,
-    },
+  const updated = await prisma.$transaction(async (db) => {
+    const previous = await db.cryptoTransaction.findUniqueOrThrow({ where: { id: txId } });
+    const saved = await db.cryptoTransaction.update({
+      where: { id: txId },
+      data: {
+        type: merged.type,
+        quantity: merged.quantity,
+        totalRub: merged.totalRub,
+        executedAt: merged.executedAt,
+      },
+    });
+    await recalcAssetQuantityFromTransactions(txRow.assetId, db);
+    await recordTradeEvent(db, txRow.asset, saved, "TRADE_UPDATED", previous);
+    return saved;
   });
-  await recalcAssetQuantityFromTransactions(txRow.assetId);
   res.json(updated);
 });
 
@@ -298,7 +320,10 @@ assetRoutes.delete("/transactions/:txId", async (req, res) => {
     where: { assetId: txRow.assetId, NOT: { id: txId } },
   });
   assertAssetTxsNetNonNegative(remaining.map((t) => ({ type: t.type as CryptoTransactionType, quantity: t.quantity, totalRub: t.totalRub })));
-  await prisma.cryptoTransaction.delete({ where: { id: txId } });
-  await recalcAssetQuantityFromTransactions(txRow.assetId);
+  await prisma.$transaction(async (db) => {
+    const removed = await db.cryptoTransaction.delete({ where: { id: txId } });
+    await recalcAssetQuantityFromTransactions(txRow.assetId, db);
+    await recordTradeEvent(db, txRow.asset, removed, "TRADE_REMOVED");
+  });
   res.status(204).send();
 });

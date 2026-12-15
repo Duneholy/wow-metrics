@@ -31,7 +31,7 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
-  const user = await prisma.user.findUnique({ where: { id: payload.userId } });
+  const user = await prisma.user.findUnique({ where: { id: payload.userId }, select: { id: true } });
   if (!user) {
     res.status(401).json({ error: "User not found" });
     return;

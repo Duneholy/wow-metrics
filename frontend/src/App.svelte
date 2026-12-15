@@ -1,0 +1,317 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { fly } from 'svelte/transition';
+  import type { Asset, DashboardPayload, DisplayCurrency, ExchangeRates, User } from '../../shared/types';
+  import { getApiToken, request, setApiToken, setSessionExpiredCallback } from './api';
+  import { assetEmoji, categories, formatDate, formatQuantity, formatReturn, moneyFormatter, portfolioSummary, upcomingDeposits } from './portfolio';
+  import Analytics from './Analytics.svelte';
+  import AssetDetails from './AssetDetails.svelte';
+  import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
+  import History from './History.svelte';
+  import Profile from './Profile.svelte';
+
+  const noAssets: Asset[] = [];
+  let token = $state(getApiToken());
+  let dashboard = $state.raw<DashboardPayload | null>(null);
+  let slug = $state(location.hash.slice(1));
+  let page = $derived(slug === 'analytics' || slug === 'history' || slug === 'settings' ? slug : 'home');
+  let current = $derived(categories.find((category) => category.slug === slug));
+  let assets = $derived(dashboard?.assets ?? noAssets);
+  let grouped = $derived(Object.fromEntries(categories.map(({ id }) => [id, assets.filter((asset) => asset.category === id)])));
+  let selected = $derived(current ? grouped[current.id] : noAssets);
+  let totals = $derived(portfolioSummary(selected));
+  let notices = $derived(upcomingDeposits(assets));
+  let detail = $state.raw<Asset | null>(null);
+  let panel = $state<'profile' | 'notifications' | null>(null);
+  let confirmSignOut = $state(false);
+  let displayName = $derived(dashboard?.user.nickname || dashboard?.user.login || '');
+  let loadError = $state('');
+  let authError = $state('');
+  let loading = $state(false);
+  let authBusy = $state(false);
+  let register = $state(false);
+  let login = $state('');
+  let password = $state('');
+  let apiKey = $state<string | undefined>();
+  let currencyDraft = $state<DisplayCurrency | undefined>();
+  let exchangeRates = $state.raw<ExchangeRates | null>(null);
+  let rateError = $state(false);
+  let rateRequest: AbortController | undefined;
+  let displayCurrency = $derived(dashboard?.user.displayCurrency ?? 'RUB');
+  let money = $derived(moneyFormatter(displayCurrency, exchangeRates));
+  let settingsBusy = $state(false);
+  let settingsError = $state('');
+  let settingsSaved = $state(false);
+  let dashboardRevision = 0;
+  let transitionDuration = $state(165);
+
+  $effect(() => {
+    if (!token || displayCurrency === 'RUB') return;
+    loadExchangeRates();
+    return () => rateRequest?.abort();
+  });
+
+  function loadExchangeRates() {
+    rateRequest?.abort();
+    const pending = new AbortController();
+    rateRequest = pending;
+    rateError = false;
+    void request<ExchangeRates>('/exchange-rates', { signal: pending.signal })
+      .then((rates) => { if (!pending.signal.aborted) exchangeRates = rates; })
+      .catch(() => { if (!pending.signal.aborted) rateError = true; });
+  }
+
+  function navigate() {
+    slug = location.hash.slice(1);
+    detail = null;
+    panel = null;
+    confirmSignOut = false;
+    window.scrollTo(0, 0);
+    void tick().then(() => document.getElementById('screen-title')?.focus({ preventScroll: true }));
+  }
+
+  async function loadDashboard() {
+    const revision = ++dashboardRevision;
+    loadError = '';
+    loading = true;
+    try {
+      const result = await request<DashboardPayload>('/dashboard');
+      if (revision === dashboardRevision) dashboard = result;
+    } catch (error) {
+      if (revision === dashboardRevision && token) loadError = error instanceof Error ? error.message : 'Could not load your portfolio.';
+    } finally {
+      if (revision === dashboardRevision) loading = false;
+    }
+  }
+
+  async function loadAuthStatus() {
+    try {
+      const status = await request<{ hasUsers: boolean }>('/auth/status');
+      if (!token && !authBusy) register = !status.hasUsers;
+    } catch { /* The sign-in form can retry independently. */ }
+  }
+
+  function signOut() {
+    dashboardRevision++;
+    setApiToken(null);
+    token = null;
+    dashboard = null;
+    detail = null;
+    panel = null;
+    confirmSignOut = false;
+    apiKey = undefined;
+    currencyDraft = undefined;
+    exchangeRates = null;
+    settingsError = '';
+    settingsSaved = false;
+    settingsBusy = false;
+    loading = false;
+    loadError = '';
+    password = '';
+    void loadAuthStatus();
+  }
+
+  onMount(() => {
+    const preferences = matchMedia('(prefers-reduced-motion: reduce)');
+    const updateMotion = () => { transitionDuration = preferences.matches ? 0 : 165; };
+    updateMotion();
+    preferences.addEventListener('change', updateMotion);
+    setSessionExpiredCallback(signOut);
+    if (token) void loadDashboard();
+    else void loadAuthStatus();
+    return () => preferences.removeEventListener('change', updateMotion);
+  });
+
+  async function authenticate(event: SubmitEvent) {
+    event.preventDefault();
+    if (authBusy) return;
+    authBusy = true;
+    authError = '';
+    try {
+      const result = await request<{ token: string }>(register ? '/auth/register' : '/auth/login', {
+        method: 'POST', body: JSON.stringify({ login: login.trim(), password }),
+      });
+      setApiToken(result.token);
+      token = result.token;
+      password = '';
+      await loadDashboard();
+    } catch (error) {
+      authError = error instanceof Error ? error.message : 'Could not sign in.';
+    } finally { authBusy = false; }
+  }
+
+  function showSavedProfile(profile: User) {
+    if (dashboard?.user.login === profile.login) dashboard = { ...dashboard, user: { ...dashboard.user, ...profile } };
+    if (panel === 'profile') panel = null;
+  }
+
+  async function saveSettings(event: SubmitEvent) {
+    event.preventDefault();
+    if (settingsBusy) return;
+    settingsBusy = true;
+    settingsError = '';
+    settingsSaved = false;
+    const session = token;
+    const changes = {
+      ...(apiKey !== undefined && { coingeckoApiKey: apiKey.trim() || null }),
+      ...(currencyDraft !== undefined && { displayCurrency: currencyDraft }),
+    };
+    try {
+      const user = await request<DashboardPayload['user']>('/settings', {
+        method: 'PATCH', body: JSON.stringify(changes),
+      });
+      if (token !== session) return;
+      if (dashboard) dashboard = { ...dashboard, user };
+      apiKey = undefined;
+      currencyDraft = undefined;
+      settingsSaved = true;
+      if (loading || 'coingeckoApiKey' in changes) void loadDashboard();
+    } catch (error) {
+      if (token === session) settingsError = error instanceof Error ? error.message : 'Could not save your settings.';
+    } finally { if (token === session) settingsBusy = false; }
+  }
+</script>
+
+<svelte:window onhashchange={navigate} />
+
+{#if !token}
+  <main class="auth-shell">
+    <section class="auth-card">
+      <img class="brand-mark" src="/titan-portfolio-logo.png" alt="" width="38" height="38" />
+      <h1>Titan Portfolio</h1>
+      <p class="muted">{register ? 'Create your account' : 'Sign in to your portfolio'}</p>
+      <form class="form-stack" onsubmit={authenticate}>
+        <label>Username<input bind:value={login} autocomplete="username" required /></label>
+        <label>Password<input type="password" bind:value={password} autocomplete={register ? 'new-password' : 'current-password'} required /></label>
+        {#if authError}<p class="error" role="alert">{authError}</p>{/if}
+        <button class="primary-button" disabled={authBusy}>{authBusy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
+      </form>
+      <button class="text-button" onclick={() => { register = !register; authError = ''; }}>{register ? 'Already have an account? Sign in' : 'Create an account'}</button>
+    </section>
+  </main>
+{:else}
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="Titan Portfolio home"><img class="brand-mark" src="/titan-portfolio-logo.png" alt="" width="38" height="38" /><span>Titan Portfolio</span></a>
+      <div class="topbar-actions">
+        <button class="icon-button notification-button" type="button" aria-label={notices.length ? `Notifications (${notices.length})` : 'Notifications'} title="Notifications" onclick={() => { panel = 'notifications'; }}><Icon name="bell" />{#if notices.length}<span class="notification-dot"></span>{/if}</button>
+        <button class="icon-button profile-picture" type="button" aria-label="Profile" title="Profile" disabled={!dashboard} onclick={() => { panel = 'profile'; }}>
+          {#if dashboard?.user.avatarDataUrl}<img src={dashboard.user.avatarDataUrl} alt="" />{:else}<span aria-hidden="true">{displayName.slice(0, 1).toUpperCase() || 'U'}</span>{/if}
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content" aria-busy={loading && !dashboard}>
+      {#if loadError}<div class="load-error" role="alert"><span>{loadError}</span><button class="text-button" type="button" onclick={loadDashboard}>Retry</button></div>{/if}
+      {#if page !== 'analytics' && displayCurrency !== 'RUB' && !exchangeRates}
+        <div class="load-error" role="status">
+          <span>{rateError ? 'Exchange rates are unavailable. Amounts are shown in RUB.' : 'Loading exchange rates…'}</span>
+          {#if rateError}<button class="text-button" type="button" onclick={loadExchangeRates}>Retry</button>{/if}
+        </div>
+      {/if}
+      {#key current?.id ?? page}
+        <div in:fly={{ y: 7, duration: transitionDuration }}>
+          {#if current}
+            <div class="category-heading">
+              <a class="icon-button back-button" href="#home" aria-label="Back to portfolio"><Icon name="back" /></a>
+              <h1 id="screen-title" tabindex="-1">{current.name}</h1>
+            </div>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Summary cards scroll horizontally on phones.) -->
+            <section class="metrics" aria-label="Category summary" tabindex="0">
+              <article class="metric metric-value" style:--tone={current.color}><span>Total assets</span><strong>{dashboard ? money(totals.total) : '—'}</strong></article>
+              <article class="metric metric-profit"><span>Profit before inflation</span><strong>{formatReturn(totals.nominalReturn)}</strong>{#if totals.partialReturn}<small>Based on recorded costs</small>{/if}</article>
+              <article class="metric metric-inflation"><span>Lost to inflation</span><strong>{dashboard ? money(totals.inflationLoss) : '—'}</strong></article>
+            </section>
+            <section class="asset-section" aria-labelledby="asset-heading">
+              <div class="asset-section-heading"><h2 id="asset-heading">Assets</h2>{#if dashboard}<span>{selected.length}</span>{/if}</div>
+              {#if !dashboard && loading}<p class="empty-state" role="status">Loading assets…</p>
+              {:else if dashboard && !selected.length}<p class="empty-state">No assets in this category yet.</p>
+              {:else}
+                <ul class="asset-list">
+                  {#each selected as asset (asset.id)}
+                    <li><button class="asset-row" type="button" onclick={() => { detail = asset; }}>
+                      <span class="asset-emoji" aria-hidden="true">{assetEmoji(asset.id)}</span>
+                      <span class="asset-quantity" title="Quantity">{formatQuantity(asset.quantity)}</span>
+                      <span class="asset-name">{asset.name}</span>
+                      <strong class="asset-amount">{money(asset.currentValueRub)}</strong>
+                      <span class="asset-next"><Icon name="next" /></span>
+                    </button></li>
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+          {:else if page === 'analytics'}
+            <Analytics />
+          {:else if page === 'history'}
+            <History {money} />
+          {:else if page === 'settings'}
+            <section class="settings-page" aria-labelledby="screen-title">
+              <h1 id="screen-title" tabindex="-1">Settings</h1>
+              <form class="form-stack settings-form" onsubmit={saveSettings}>
+                <label>Currency
+                  <select value={currencyDraft ?? displayCurrency} disabled={settingsBusy || !dashboard} onchange={(event) => { currencyDraft = event.currentTarget.value as DisplayCurrency; settingsSaved = false; }}>
+                    <option value="RUB">Russian ruble (RUB)</option>
+                    <option value="USD">US dollar (USD)</option>
+                    <option value="EUR">Euro (EUR)</option>
+                  </select>
+                </label>
+                {#if displayCurrency !== 'RUB' && exchangeRates}
+                  <p class="muted">Bank of Russia exchange rates · {formatDate(exchangeRates.date)}</p>
+                {/if}
+                <label>CoinGecko API key<input value={apiKey ?? dashboard?.user.coingeckoApiKey ?? ''} type="password" autocomplete="off" disabled={settingsBusy || !dashboard} oninput={(event) => { apiKey = event.currentTarget.value; settingsSaved = false; }} /></label>
+                {#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
+                {#if settingsSaved}<p class="muted" role="status">Settings saved.</p>{/if}
+                <button class="primary-button" disabled={settingsBusy || !dashboard}>{settingsBusy ? 'Saving…' : 'Save settings'}</button>
+              </form>
+            </section>
+          {:else}
+            <section class="welcome" id="home" aria-labelledby="screen-title">
+              <h1 id="screen-title" tabindex="-1">{displayName ? `Hello, ${displayName}!` : 'Hello!'}</h1>
+              <p>Your Portfolio:</p>
+            </section>
+            <nav class="categories" aria-label="Asset categories">
+              {#each categories as category (category.id)}
+                <a class="category-card" href={`#${category.slug}`} style:--tone={category.color}>
+                  <span class="card-heading"><span>{category.name}</span><span class="card-symbol"><Icon name={category.id} /></span></span>
+                  <span class="card-bottom"><strong>{dashboard ? money(portfolioSummary(grouped[category.id]).total) : '—'}</strong><span class="card-link"><Icon name="diagonal" /></span></span>
+                </a>
+              {/each}
+            </nav>
+          {/if}
+        </div>
+      {/key}
+    </main>
+    <footer>Titan Portfolio © <a href="https://github.com/Duneholy">Yury Mikhno</a></footer>
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <a href="#home" aria-current={page === 'home' ? 'page' : undefined}><Icon name="home" /><span>Home</span></a>
+      <a href="#analytics" aria-current={page === 'analytics' ? 'page' : undefined}><Icon name="analytics" /><span>Analytics</span></a>
+      <a href="#history" aria-current={page === 'history' ? 'page' : undefined}><Icon name="history" /><span>History</span></a>
+      <a href="#settings" aria-current={page === 'settings' ? 'page' : undefined}><Icon name="settings" /><span>Settings</span></a>
+    </nav>
+  </div>
+{/if}
+
+{#if detail}
+  {#key detail.id}<AssetDetails asset={detail} {money} close={() => { detail = null; }} />{/key}
+{:else if panel === 'profile' && dashboard}
+  <Profile user={dashboard.user} close={() => { if (panel === 'profile') panel = null; }} saved={showSavedProfile} confirmSignOut={() => { confirmSignOut = true; }} />
+{:else if panel === 'notifications'}
+  <Modal title="Notifications" close={() => { if (panel === 'notifications') panel = null; }}>
+    {#if notices.length}
+      <ul class="notification-list">
+        {#each notices as notice (notice.id)}<li><strong>{notice.name}</strong><small>Matures {formatDate(notice.depositCloseDate!)}</small></li>{/each}
+      </ul>
+    {:else}<p class="muted">No new notifications.</p>{/if}
+  </Modal>
+{/if}
+
+{#if confirmSignOut}
+  <Modal title="Log out?" close={() => { confirmSignOut = false; }}>
+    <p class="muted">You’ll need to sign in again to view your portfolio.</p>
+    <div class="confirmation-actions">
+      <button class="secondary-button" type="button" onclick={() => { confirmSignOut = false; }}>Cancel</button>
+      <button class="primary-button" type="button" onclick={signOut}>Log Out</button>
+    </div>
+  </Modal>
+{/if}

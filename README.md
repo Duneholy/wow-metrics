@@ -1,6 +1,5 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/github/explore/80688e429a7d4ef2fca1e82350fe8e3517d3494d/topics/typescript/typescript.png" alt="TypeScript" width="60" />
-  <img src="https://raw.githubusercontent.com/github/explore/80688e429a7d4ef2fca1e82350fe8e3517d3494d/topics/react/react.png" alt="React" width="60" />
   <h1>Titan Portfolio</h1>
   <p><strong>Personal portfolio tracker with a fantasy bank interface</strong></p>
   <p><strong>Author:</strong> Yury Mikhno</p>
@@ -9,7 +8,6 @@
 <div align="center">
   
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://reactjs.org/)
 [![Vite](https://img.shields.io/badge/Vite-B73BFE?style=for-the-badge&logo=vite&logoColor=FFD62E)](https://vitejs.dev/)
 [![Prisma](https://img.shields.io/badge/Prisma-3982CE?style=for-the-badge&logo=Prisma&logoColor=white)](https://www.prisma.io/)
 [![SQLite](https://img.shields.io/badge/SQLite-07405E?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
@@ -71,19 +69,21 @@ Keep both Terminal tabs open while you use the app. Press `Ctrl+C` in each tab t
 
 ## Bank features
 
-- Track deposits, stocks, crypto, and other assets in one portfolio.
-- Record purchases, sales, and dividends where applicable.
-- Review asset values and inflation-adjusted results in rubles, displayed as gold and silver coins.
-- Assign an icon from the 30 original fantasy illustrations when adding or editing an asset.
-- Set your CoinGecko API key and asset color thresholds in Settings.
+- Browse deposits, stocks, crypto, and other assets on the portfolio home screen.
+- Open a category for its total value, nominal return, and loss of purchasing power.
+- Open an asset for its notes, transaction history, and nominal and real profit.
+- Use History to review activity across all assets, and open your avatar to edit your profile.
+- Choose RUB, USD, or EUR in Settings. RUB is the default, and displayed amounts are converted using the Bank of Russia's exchange rates. Settings also stores your CoinGecko API key.
+- Open Analytics to see the latest published year-over-year inflation for Russia and browse historical readings by year and month.
+- Review upcoming deposit maturities in Notifications.
 
 ### Upgrade an existing local database
 
-Stop both servers and back up `backend/prisma/dev.db` before updating an earlier installation. The Bank-only schema keeps accounts, assets, transactions, and Bank settings. The command below removes obsolete tables and columns. On the first server start, retired asset icons reset to the category default. Saved coin icons are retained.
+Stop both servers and back up `backend/prisma/dev.db` before updating an earlier installation. Apply the schema and restart the server to populate History from the saved assets and transactions.
 
 ```sh
 cd backend
-npx prisma db push --accept-data-loss
+npx prisma db push
 ```
 
 ---
@@ -91,10 +91,10 @@ npx prisma db push --accept-data-loss
 ## 🛠 Technology Stack
 
 **Frontend:**
-- **React 19** — library for building UI
+- **Svelte 5** — reactive, client-side portfolio screens
 - **Vite** — fast project bundler
 - **TypeScript** — strict typing
-- **Vanilla CSS** — completely custom styles, animations, and WoW-style cursors (no Tailwind).
+- **Vanilla CSS** — responsive styles and animations.
 
 **Backend:**
 - **Node.js + Express** — server logic and REST API

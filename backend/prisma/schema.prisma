@@ -11,13 +11,33 @@ model User {
   id                        String   @id @default(cuid())
   login                     String   @unique
   password                  String
+  nickname                  String?
+  avatarDataUrl             String?
   coingeckoApiKey           String?
+  displayCurrency           String   @default("RUB")
   assetColorGreenThreshold  Float    @default(50000)
   assetColorBlueThreshold   Float    @default(150000)
   assetColorPurpleThreshold Float    @default(300000)
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
   assets                    Asset[]
+  assetEvents               AssetEvent[]
+}
+
+model AssetEvent {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assetId         String
+  assetName       String
+  kind            String
+  occurredAt      DateTime @default(now())
+  transactionType String?
+  quantity        Float?
+  amountRub       Float?
+  details         String?
+
+  @@index([userId, occurredAt, id])
 }
 
 model Asset {

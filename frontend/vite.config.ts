@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { svelte } from '@sveltejs/vite-plugin-svelte'
 
 /** Dev/preview: same-origin `/api/*` → backend on :4000 (avoids cross-port "Failed to fetch"). */
 const apiProxy = {
@@ -12,7 +12,7 @@ const apiProxy = {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [svelte()],
   server: { 
     host: '127.0.0.1', 
     strictPort: true, 

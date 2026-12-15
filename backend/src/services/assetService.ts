@@ -1,4 +1,4 @@
-import { Asset } from "@prisma/client";
+import { Asset, type Prisma } from "@prisma/client";
 import { CryptoTransactionType } from "../types.js";
 import { getCryptoUnitPriceRub } from "./cryptoService.js";
 import { getMoexUnitPriceRub } from "./moexService.js";
@@ -80,10 +80,10 @@ export function computeStockInflationAdjustedCostBasisFromTransactions(
   return seen ? sum : null;
 }
 
-export async function recalcAssetQuantityFromTransactions(assetId: string): Promise<void> {
-  const txs = await prisma.cryptoTransaction.findMany({ where: { assetId } });
+export async function recalcAssetQuantityFromTransactions(assetId: string, db: Prisma.TransactionClient = prisma): Promise<void> {
+  const txs = await db.cryptoTransaction.findMany({ where: { assetId } });
   const { netQty } = summarizeAssetTransactions(txs as any);
-  await prisma.asset.update({
+  await db.asset.update({
     where: { id: assetId },
     data: { quantity: Math.max(0, netQty) },
   });

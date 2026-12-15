@@ -13,6 +13,9 @@ import { authRoutes } from "./routes/authRoutes.js";
 import { assetRoutes } from "./routes/assetRoutes.js";
 import { dashboardRoutes } from "./routes/dashboardRoutes.js";
 import { settingsRoutes } from "./routes/settingsRoutes.js";
+import { accountRoutes } from "./routes/accountRoutes.js";
+import { marketDataRoutes } from "./routes/marketDataRoutes.js";
+import { backfillAssetActivity } from "./userActivity.js";
 import { authMiddleware } from "./middlewares/auth.js";
 import { clearRetiredAssetIcons } from "./assetIcons.js";
 import { prisma } from "./prisma.js";
@@ -56,6 +59,8 @@ app.use(authMiddleware);
 app.use(assetRoutes);
 app.use(dashboardRoutes);
 app.use(settingsRoutes);
+app.use(accountRoutes);
+app.use(marketDataRoutes);
 
 void loadFedstatCumulativeCpiIndex();
 void getRussiaCpiByYear();
@@ -75,6 +80,7 @@ process.on("unhandledRejection", (reason) => {
 });
 
 await clearRetiredAssetIcons(prisma);
+await backfillAssetActivity();
 
 app.listen(port, () => {
   console.log(`Backend API running at http://localhost:${port}`);

@@ -8,6 +8,7 @@ export const settingsRoutes = Router();
 
 const settingsUpdateSchema = z.object({
   coingeckoApiKey: z.string().nullable().optional(),
+  displayCurrency: z.enum(["RUB", "USD", "EUR"]).optional(),
   assetColorGreenThreshold: z.number().min(0).optional(),
   assetColorBlueThreshold: z.number().min(0).optional(),
   assetColorPurpleThreshold: z.number().min(0).optional(),
@@ -31,13 +32,7 @@ settingsRoutes.patch("/settings", async (req, res) => {
     return;
   }
   
-  const data = parsed.data;
-  const updateData: any = {};
-  
-  if (data.coingeckoApiKey !== undefined) updateData.coingeckoApiKey = data.coingeckoApiKey;
-  if (data.assetColorGreenThreshold !== undefined) updateData.assetColorGreenThreshold = data.assetColorGreenThreshold;
-  if (data.assetColorBlueThreshold !== undefined) updateData.assetColorBlueThreshold = data.assetColorBlueThreshold;
-  if (data.assetColorPurpleThreshold !== undefined) updateData.assetColorPurpleThreshold = data.assetColorPurpleThreshold;
+  const updateData = parsed.data;
 
   if (Object.keys(updateData).length === 0) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
